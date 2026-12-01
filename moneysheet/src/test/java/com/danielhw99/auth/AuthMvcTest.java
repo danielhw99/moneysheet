@@ -120,4 +120,16 @@ class AuthMvcTest {
   mvc.perform(post("/api/v1/auth/logout").with(csrf())).andExpect(status().isNoContent())
    .andExpect(header().stringValues("Set-Cookie",org.hamcrest.Matchers.hasItems(org.hamcrest.Matchers.containsString("MS_REMEMBER=;"),org.hamcrest.Matchers.containsString("JSESSIONID=;"))));
  }
+
+ @Test void omittedNewConsentFieldsAreRejectedBeforeSignup() throws Exception {
+  mvc.perform(post("/api/v1/auth/signup").with(csrf()).contentType("application/json")
+   .content("""
+    {"email":"new@example.com","nickname":"Nick","password":"valid password!",
+     "privacyPolicyVersion":"2026-12-01","privacyAgreed":true,
+     "verificationToken":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+    """))
+   .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION"))
+   .andExpect(jsonPath("$.fieldErrors[*].field",org.hamcrest.Matchers.hasItems("termsVersion","termsAgreed","ageConfirmed")));
+  verifyNoInteractions(signup);
+ }
 }

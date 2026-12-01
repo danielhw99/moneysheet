@@ -65,7 +65,7 @@ class AuthIntegrationTest {
   jdbc.update("INSERT INTO users(email,email_key,nickname,password_hash,privacy_policy_version,privacy_agreed_at,created_at,updated_at) VALUES ('after-v7@example.com','after-v7@example.com','New','hash','v1',NOW(6),NOW(6),NOW(6))");
   assertThat(jdbc.queryForObject("SELECT email_verified FROM users WHERE email_key='after-v7@example.com'",Boolean.class)).isFalse();
   mvc.perform(post("/api/v1/auth/signup").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
-    .contentType("application/json").content("{\"email\":\"bypass@example.com\",\"nickname\":\"N\",\"password\":\"unique secure pass!\",\"privacyPolicyVersion\":\"v1\",\"privacyAgreed\":true}"))
+    .contentType("application/json").content("{\"email\":\"bypass@example.com\",\"nickname\":\"N\",\"password\":\"unique secure pass!\",\"privacyPolicyVersion\":\"2026-12-01\",\"privacyAgreed\":true,\"termsVersion\":\"2026-12-01\",\"termsAgreed\":true,\"ageConfirmed\":true}"))
     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION"));
   assertThat(users.existsByEmailKey("bypass@example.com")).isFalse();
  }
@@ -86,8 +86,8 @@ class AuthIntegrationTest {
    .content("{\"email\":\""+email+"\",\"challengeId\":\""+challenge+"\",\"code\":\""+code+"\"}"))
    .andExpect(status().isOk()).andReturn();
   String proof=mapper.readTree(verified.getResponse().getContentAsString()).get("verificationToken").asText();
-  assertThatThrownBy(()->signup.signup(new SignupInput("other-email@example.com","N","unique secure pass!","v1",true,proof))).isInstanceOf(ApiException.class);
-  var saved=signup.signup(new SignupInput(email,email.split("@")[0],"unique secure pass!","v1",true,proof));
+  assertThatThrownBy(()->signup.signup(new SignupInput("other-email@example.com","N","unique secure pass!","2026-12-01",true,proof,"2026-12-01",true,true))).isInstanceOf(ApiException.class);
+  var saved=signup.signup(new SignupInput(email,email.split("@")[0],"unique secure pass!","2026-12-01",true,proof,"2026-12-01",true,true));
   assertThat(users.findById(Long.parseLong(saved.id().jsonValue())).orElseThrow().isEmailVerified()).isTrue();
   assertThat(jdbc.queryForObject("SELECT code_hash FROM email_verifications WHERE email_key=?",String.class,email)).isNull();
  }
@@ -114,9 +114,9 @@ class AuthIntegrationTest {
   finally {mailbox.fail=false;}
   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM email_verifications WHERE email_key=?",Integer.class,email)).isZero();
   String proof=proof(email);
-  assertThatThrownBy(()->signup.signup(new SignupInput(email,null,"unique secure pass!","v1",true,proof))).isInstanceOf(RuntimeException.class);
+  assertThatThrownBy(()->signup.signup(new SignupInput(email,null,"unique secure pass!","2026-12-01",true,proof,"2026-12-01",true,true))).isInstanceOf(RuntimeException.class);
   assertThat(jdbc.queryForObject("SELECT consumed FROM email_verifications WHERE email_key=?",Boolean.class,email)).isFalse();
-  signup.signup(new SignupInput(email,"Recovered","unique secure pass!","v1",true,proof));
+  signup.signup(new SignupInput(email,"Recovered","unique secure pass!","2026-12-01",true,proof,"2026-12-01",true,true));
   assertThat(jdbc.queryForObject("SELECT consumed FROM email_verifications WHERE email_key=?",Boolean.class,email)).isTrue();
  }
 
@@ -126,7 +126,7 @@ class AuthIntegrationTest {
   verification.request(second);
   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM email_verifications WHERE email_key IN (?,?)",Integer.class,first,second)).isEqualTo(2);
   assertThatThrownBy(()->verification.consume(second,token)).isInstanceOf(ApiException.class);
-  signup.signup(new SignupInput(first,"Accent proof","unique secure pass!","v1",true,token));
+  signup.signup(new SignupInput(first,"Accent proof","unique secure pass!","2026-12-01",true,token,"2026-12-01",true,true));
  }
 
  @Test void reconfirmationCommitsProofReplacementBeforeSignup() {
@@ -135,10 +135,10 @@ class AuthIntegrationTest {
   var first=verification.confirm(email,sent.challengeId(),mailbox.codes.get(email));
   var latest=verification.confirm(email,sent.challengeId(),mailbox.codes.get(email));
   assertThat(latest.verificationToken()).isNotEqualTo(first.verificationToken());
-  assertThatThrownBy(()->signup.signup(new SignupInput(email,email.split("@")[0],"unique secure pass!","v1",true,first.verificationToken())))
+  assertThatThrownBy(()->signup.signup(new SignupInput(email,email.split("@")[0],"unique secure pass!","2026-12-01",true,first.verificationToken(),"2026-12-01",true,true)))
    .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getErrorCode()).isEqualTo(ErrorCode.VALIDATION));
   assertThat(users.existsByEmailKey(email)).isFalse();
-  signup.signup(new SignupInput(email,email.split("@")[0],"unique secure pass!","v1",true,latest.verificationToken()));
+  signup.signup(new SignupInput(email,email.split("@")[0],"unique secure pass!","2026-12-01",true,latest.verificationToken(),"2026-12-01",true,true));
   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email_key=?",Integer.class,email)).isEqualTo(1);
   assertThatThrownBy(()->verification.consume(email,latest.verificationToken())).isInstanceOf(ApiException.class);
  }
@@ -147,7 +147,7 @@ class AuthIntegrationTest {
   var csrf=mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn();
   var session=(MockHttpSession)csrf.getRequest().getSession(false);
   String token=mapper.readTree(csrf.getResponse().getContentAsString()).get("token").asText();
-  String payload="{\"email\":\" Integration@Example.COM \",\"nickname\":\" Nick \",\"password\":\"unique secure pass!\",\"privacyPolicyVersion\":\"v1\",\"privacyAgreed\":true}";
+  String payload="{\"email\":\" Integration@Example.COM \",\"nickname\":\" Nick \",\"password\":\"unique secure pass!\",\"privacyPolicyVersion\":\"2026-12-01\",\"privacyAgreed\":true,\"termsVersion\":\"2026-12-01\",\"termsAgreed\":true,\"ageConfirmed\":true}";
   payload=payload.substring(0,payload.length()-1)+",\"verificationToken\":\""+proof("integration@example.com")+"\"}";
   mvc.perform(post("/api/v1/auth/signup").session(session).header("X-CSRF-TOKEN",token).contentType("application/json").content(payload))
     .andExpect(status().isCreated()).andExpect(jsonPath("$.email").value("integration@example.com"));
@@ -165,11 +165,11 @@ class AuthIntegrationTest {
   String freshToken=mapper.readTree(fresh.getResponse().getContentAsString()).get("token").asText();
   mvc.perform(post("/api/v1/auth/logout").session(session).header("X-CSRF-TOKEN",freshToken)).andExpect(status().isNoContent());
   mvc.perform(get("/api/v1/me")).andExpect(status().isUnauthorized());
-  assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success=1 ORDER BY installed_rank", String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13");
+  assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success=1 ORDER BY installed_rank", String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14");
  }
 
  @Test void concurrentSignupPreservesUniqueEmail() throws Exception {
-  var input=new SignupInput("race@example.com","race","concurrent password!","v1",true,proof("race@example.com"));
+  var input=new SignupInput("race@example.com","race","concurrent password!","2026-12-01",true,proof("race@example.com"),"2026-12-01",true,true);
   var start=new CountDownLatch(1);
   Callable<String> action=()->{start.await();try{signup.signup(input);return "created";}catch(ApiException e){return e.getErrorCode().name();}};
   try(var executor=Executors.newFixedThreadPool(2)) {
@@ -203,7 +203,7 @@ class AuthIntegrationTest {
    assertThat(csrf.headers().firstValue("set-cookie").orElseThrow()).contains("HttpOnly","SameSite=Lax");
    String before=cookies.getCookieStore().getCookies().stream().filter(c->c.getName().equals("JSESSIONID")).findFirst().orElseThrow().getValue();
    String token=mapper.readTree(csrf.body()).get("token").asText();
-   String signupBody="{\"email\":\"http@example.com\",\"nickname\":\"HTTP\",\"password\":\"http secure pass!\",\"privacyPolicyVersion\":\"v1\",\"privacyAgreed\":true}";
+   String signupBody="{\"email\":\"http@example.com\",\"nickname\":\"HTTP\",\"password\":\"http secure pass!\",\"privacyPolicyVersion\":\"2026-12-01\",\"privacyAgreed\":true,\"termsVersion\":\"2026-12-01\",\"termsAgreed\":true,\"ageConfirmed\":true}";
    signupBody=signupBody.substring(0,signupBody.length()-1)+",\"verificationToken\":\""+proof("http@example.com")+"\"}";
    var signupResponse=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/auth/signup"))
      .header("Content-Type","application/json").header("X-CSRF-TOKEN",token).POST(java.net.http.HttpRequest.BodyPublishers.ofString(signupBody)).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
@@ -331,5 +331,25 @@ class AuthIntegrationTest {
    while(System.nanoTime()<deadline){try(var rs=statement.executeQuery()){rs.next();if(rs.getInt(1)>0)return;}Thread.sleep(20);}
    throw new AssertionError("queued write did not wait for the owner lock");
   }catch(Exception e){throw new IllegalStateException(e);}
+ }
+
+ @Test void consentEvidenceIsAtomicAndInvalidConsentKeepsVerificationProof() {
+  String email="consent-atomic@example.com";String token=proof(email);
+  var input=new SignupInput(email,"Consent atomic","valid password!","2026-12-01",true,token,"2026-12-01",true,true);
+  var invalid=new SignupInput(email,"Consent atomic","valid password!","2026-12-01",true,token,"2026-12-01",true,false);
+  assertThatThrownBy(()->signup.signup(invalid)).isInstanceOfSatisfying(ApiException.class,e->{
+   assertThat(e.getErrorCode()).isEqualTo(ErrorCode.VALIDATION);
+   assertThat(e.getFieldErrors()).extracting("field").containsExactly("ageConfirmed");
+  });
+  assertThat(users.existsByEmailKey(email)).isFalse();
+  new org.springframework.transaction.support.TransactionTemplate(tm).executeWithoutResult(status->{signup.signup(input);status.setRollbackOnly();});
+  assertThat(users.existsByEmailKey(email)).isFalse();
+  signup.signup(input); // The rolled-back signup must not consume the proof.
+  var saved=users.findByEmailKey(email).orElseThrow();
+  assertThat(saved.getTermsVersion()).isEqualTo("2026-12-01");
+  assertThat(saved.getPrivacyPolicyVersion()).isEqualTo("2026-12-01");
+  assertThat(saved.getAgeConfirmed()).isTrue();
+  assertThat(saved.getTermsAgreedDate()).isNotNull().isEqualTo(saved.getPrivacyAgreedDate());
+  assertThat(saved.getAgeConfirmedDate()).isEqualTo(saved.getPrivacyAgreedDate());
  }
 }

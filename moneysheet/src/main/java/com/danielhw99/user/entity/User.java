@@ -40,6 +40,31 @@ public class User extends BaseEntity {
     @Column(name = "privacy_agreed_at", nullable = false, columnDefinition = "datetime(6)")
     private LocalDateTime privacyAgreedDate;
 
+    @Column(name = "terms_version", length = 50)
+    private String termsVersion;
+
+    @Column(name = "terms_agreed_at", columnDefinition = "datetime(6)")
+    private LocalDateTime termsAgreedDate;
+
+    @Column(name = "age_confirmed")
+    private Boolean ageConfirmed;
+
+    @Column(name = "age_confirmed_at", columnDefinition = "datetime(6)")
+    private LocalDateTime ageConfirmedDate;
+
+    public String getTermsVersion() { return termsVersion; }
+    public LocalDateTime getTermsAgreedDate() { return termsAgreedDate; }
+    public Boolean getAgeConfirmed() { return ageConfirmed; }
+    public LocalDateTime getAgeConfirmedDate() { return ageConfirmedDate; }
+
+    // Only invoked after explicit signup consent validation; legacy users stay unknown.
+    public void recordSignupConfirmations(String version, LocalDateTime confirmedDate) {
+        termsVersion = java.util.Objects.requireNonNull(version);
+        termsAgreedDate = java.util.Objects.requireNonNull(confirmedDate);
+        ageConfirmed = true;
+        ageConfirmedDate = confirmedDate;
+    }
+
     @Column(name = "session_version", nullable = false)
     private long sessionVersion;
 
