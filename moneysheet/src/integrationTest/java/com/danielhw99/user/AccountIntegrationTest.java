@@ -41,7 +41,7 @@ class AccountIntegrationTest {
  static final String PASSWORD="account secret pass!";
  @Autowired com.danielhw99.auth.email.EmailVerificationService verification;
  @Autowired com.danielhw99.auth.VerificationTestSupport.Mailbox mailbox;
- long account(){String email=UUID.randomUUID()+"@example.com";String proof=com.danielhw99.auth.VerificationTestSupport.proof(verification,mailbox,email);return Long.parseLong(signup.signup(new SignupInput(email,UUID.randomUUID().toString(),PASSWORD,"v1",true,proof)).id().jsonValue());}
+ long account(){String email=UUID.randomUUID()+"@example.com";String proof=com.danielhw99.auth.VerificationTestSupport.proof(verification,mailbox,email);return Long.parseLong(signup.signup(new SignupInput(email,UUID.randomUUID().toString(),PASSWORD,"2026-12-01",true,proof,"2026-12-01",true,true)).id().jsonValue());}
  MockHttpSession login(long id,String password) throws Exception {
   var result=mvc.perform(get("/api/v1/auth/csrf")).andReturn();var session=(MockHttpSession)result.getRequest().getSession(false);
   String email=users.findById(id).orElseThrow().getEmail();
@@ -146,10 +146,10 @@ class AccountIntegrationTest {
    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFLICT")).andExpect(jsonPath("$.fieldErrors[0].field").value("nickname"));
   String email=UUID.randomUUID()+"@example.com";
   String proof=com.danielhw99.auth.VerificationTestSupport.proof(verification,mailbox,email);
-  assertThatThrownBy(()->signup.signup(new SignupInput(email,"CASESENSITIVENAME",PASSWORD,"v1",true,proof)))
+  assertThatThrownBy(()->signup.signup(new SignupInput(email,"CASESENSITIVENAME",PASSWORD,"2026-12-01",true,proof,"2026-12-01",true,true)))
    .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getErrorCode()).isEqualTo(com.danielhw99.common.error.ErrorCode.CONFLICT));
   assertThat(jdbc.queryForObject("SELECT consumed FROM email_verifications WHERE email_key=?",Boolean.class,email)).isFalse();
-  signup.signup(new SignupInput(email,"DifferentAvailableName",PASSWORD,"v1",true,proof));
+  signup.signup(new SignupInput(email,"DifferentAvailableName",PASSWORD,"2026-12-01",true,proof,"2026-12-01",true,true));
  }
  @Test void concurrentRenamesCannotTakeSameNickname() throws Exception {
   long first=account(),second=account();var start=new CountDownLatch(1);
@@ -162,7 +162,7 @@ class AccountIntegrationTest {
  }
  @Test void concurrentSignupsWithDistinctEmailsCannotTakeSameNickname() throws Exception {
   var inputs=new ArrayList<SignupInput>();
-  for(int i=0;i<2;i++){String email=UUID.randomUUID()+"@example.com";String proof=com.danielhw99.auth.VerificationTestSupport.proof(verification,mailbox,email);inputs.add(new SignupInput(email,i==0?"SignupRace":"SIGNUPRACE",PASSWORD,"v1",true,proof));}
+  for(int i=0;i<2;i++){String email=UUID.randomUUID()+"@example.com";String proof=com.danielhw99.auth.VerificationTestSupport.proof(verification,mailbox,email);inputs.add(new SignupInput(email,i==0?"SignupRace":"SIGNUPRACE",PASSWORD,"2026-12-01",true,proof,"2026-12-01",true,true));}
   var start=new CountDownLatch(1);
   try(var executor=Executors.newFixedThreadPool(2)) {
    java.util.function.Function<SignupInput,String> create=input->{try{start.await();signup.signup(input);return "ok";}catch(ApiException e){return e.getErrorCode().name();}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}};

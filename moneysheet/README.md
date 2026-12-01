@@ -236,7 +236,7 @@ MySQL DDL 실패는 일부 변경을 남길 수 있으므로 실패 시 재실�
 ## 인증 구현 및 테스트 — 2026-11-13
 
 - API: GET `/api/v1/auth/csrf`, POST `/api/v1/auth/signup`, POST `/api/v1/auth/login`, POST `/api/v1/auth/logout`, GET `/api/v1/me`.
-- 가입 성공 201 후 자동 로그인하지 않음. 성공 응답은 Profile 직접 반환. 개인정보처리방침 현재 버전 `v1`, `moneysheet.auth.privacy-policy-version`으로 설정하며 서버 값과 다르면 거부.
+- 가입 성공 201 후 자동 로그인하지 않음. 성공 응답은 Profile 직접 반환. 개인정보처리방침 현재 버전 `2026-12-01`, `moneysheet.auth.privacy-policy-version`으로 설정하며 서버 값과 다르면 거부.
 - 이메일 앞뒤 공백 제거·Locale.ROOT 소문자, 닉네임 앞뒤 공백 제거. 비밀번호는 변환하지 않음.
 - 신규 비밀번호 10~20 Unicode 코드포인트, 초기 로컬 흔한 비밀번호 차단 목록. Argon2id 19456 KiB/2회/병렬1, salt16/hash32, `{argon2id}` 식별자 저장. BouncyCastle 1.86은 Boot BOM 관리 대상이 아니므로 명시 고정.
 - 제한된 초기 차단 목록은 전체 유출 비밀번호 사전을 대체하지 않음. 공개 운영 전 목록 확장 여부를 별도 검토.
@@ -491,3 +491,33 @@ POST /api/v1/auth/session은 본문 없이 MS_REMEMBER 쿠키·CSRF로 호출합
 ### #22 운영 컨테이너 기반
 
 저장소 루트 Dockerfile은 app/migration 두 타깃을 제공합니다. [운영 Compose·비밀 파일·명시적 migration·네트워크 및 검증](deploy/production/README.md)을 참고하세요. 개발 DB와 분리된 운영 기반이며 실제 공개 배포/CD는 후속 작업입니다.
+
+
+## 신규 가입 동의 및 연령 확인 (#62)
+
+`POST /api/v1/auth/signup` 성공 응답은 기존 201 Profile입니다. 다음 필수값을 새 FE와 함께 배포해야 합니다.
+
+```json
+{
+  "email": "user@example.com",
+  "nickname": "nickname",
+  "password": "your-password",
+  "verificationToken": "이메일 확인에서 반환된 43자 증명",
+  "privacyAgreed": true,
+  "privacyPolicyVersion": "2026-12-01",
+  "termsAgreed": true,
+  "termsVersion": "2026-12-01",
+  "ageConfirmed": true
+}
+```
+
+- `ageConfirmed`는 만 14세 이상이라는 자기 확인입니다. 실제 나이 인증·Google 로그인·생년월일 수집은 포함하지 않습니다.
+- 동의 누락/null/false와 문서 버전 불일치는 400 `VALIDATION` 및 해당 이름의 `fieldErrors`로 반환합니다. 실패 시 이메일 증명은 소비하지 않습니다. 클라이언트 시각은 받지 않고 세 동의/확인 시각은 같은 서버 UTC 시각으로 저장합니다.
+- V14는 `users.terms_version`, `terms_agreed_at`, `age_confirmed`, `age_confirmed_at`을 nullable로 추가합니다. 기존 개인정보 동의 버전/시각을 변경하지 않고, 기존 계정의 새 기록은 NULL(미확인)로 남깁니다. 가입 검증은 신규 가입에만 적용하며 기존 사용자 로그인을 차단하지 않습니다.
+- 배포 순서: 백업 및 별도 승인 → V14 명시적 적용 → BE 및 FE #91 가입 계약을 함께 반영 → 가입 검수. 기존 FE의 새 필드 없는 가입 요청은 거부됩니다. 이 변경 작업에서는 개발/운영 DB 적용을 수행하지 않습니다.
+- 기본 문서 버전은 둘 다 `2026-12-01`입니다. 설정 `moneysheet.auth.terms-version`과 `moneysheet.auth.privacy-policy-version` 변경 시 FE 문서 및 전송 버전도 일치시켜야 합니다. 과거 동의 기록을 현재 문서 동의로 해석하지 않습니다.
+- 개인정보 보관 기한·백업 삭제·SMTP/외부 폰트 고지는 별도 운영 사실 확인이 필요합니다. 이 API가 해당 운영 정책을 구현하거나 검증하지는 않습니다.
+
+검증: Windows `test compileIntegrationTestJava bootJar`, Ubuntu 격리 MySQL `AuthIntegrationTest`, `AccountIntegrationTest`, `SignupConsentMigrationTest`. 시험용 DB만 사용하며 실제 DB에 접속하거나 변경하지 않습니다.
+
+2026-12-01 검증 결과: Windows 단위 테스트 269건, 통합 테스트 컴파일, bootJar 성공. Ubuntu 격리 MySQL 통합 30건 중 29건 통과 후 기존 마이그레이션 이력 기대값(V13 → V14)을 보완했고, 실패한 1건만 재실행하여 통과했습니다. V13 기존 동의값/시각 보존, V14 재적용 방지, 신규 확인 기록 저장 및 가입 트랜잭션 롤백을 검증했습니다. 실서버 FE–BE 연동 및 V14 실제 DB 적용은 미수행입니다.
