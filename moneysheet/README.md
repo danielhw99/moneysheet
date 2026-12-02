@@ -521,3 +521,14 @@ POST /api/v1/auth/session은 본문 없이 MS_REMEMBER 쿠키·CSRF로 호출합
 검증: Windows `test compileIntegrationTestJava bootJar`, Ubuntu 격리 MySQL `AuthIntegrationTest`, `AccountIntegrationTest`, `SignupConsentMigrationTest`. 시험용 DB만 사용하며 실제 DB에 접속하거나 변경하지 않습니다.
 
 2026-12-01 검증 결과: Windows 단위 테스트 269건, 통합 테스트 컴파일, bootJar 성공. Ubuntu 격리 MySQL 통합 30건 중 29건 통과 후 기존 마이그레이션 이력 기대값(V13 → V14)을 보완했고, 실패한 1건만 재실행하여 통과했습니다. V13 기존 동의값/시각 보존, V14 재적용 방지, 신규 확인 기록 저장 및 가입 트랜잭션 롤백을 검증했습니다. 실서버 FE–BE 연동 및 V14 실제 DB 적용은 미수행입니다.
+
+
+## 결제수단 데이터 기반 — BE #64 1차
+
+- V15는 계정별 결제수단과 내역·메모·고정비 지급의 nullable 참조를 추가합니다. 기존 기록의 금액·날짜·결제수단 미지정 상태를 보존합니다.
+- 기존 사용자는 V15에서 신용카드·체크카드·현금을 한 번 생성합니다. 신규 가입은 사용자와 기본 목록을 같은 트랜잭션에서 저장합니다.
+- 초기화 상태를 저장하므로 기본 항목의 이름을 변경한 뒤 원래 이름이 다시 생성되지 않습니다. 사용자 삭제 시 해당 결제수단도 DB FK CASCADE로 정리됩니다.
+- 결제수단 관리 API와 기록 요청 필수 검증은 후속 커밋에서 구현합니다. 이 단계의 기존 기록 API·계산식은 유지됩니다.
+- V15 적용부터 새 BE 전환까지는 가입 요청을 잠시 중지합니다. 구 BE는 기본 목록을 생성하지 않으므로 이 구간에 가입한 사용자의 누락을 방지하기 위한 절차입니다.
+- 최신 앱의 JPA 매핑에는 V15가 필요합니다. 개발·운영 DB 적용은 백업과 승인 후 전용 migration 명령으로 수행합니다.
+- 빠른 테스트는 `test`, 격리 MySQL 검증은 `integrationTest --tests '*PaymentMethodIntegrationTest' --tests '*SignupConsentMigrationTest'`로 실행합니다.

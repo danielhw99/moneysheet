@@ -49,6 +49,7 @@ public class SignupService {
                 policyVersion, agreedDate);
         user.recordSignupConfirmations(termsVersion, agreedDate);
         user.verifyEmail();
+        user.initializePaymentMethods();
         try {
             return Profile.from(users.saveAndFlush(user));
         } catch (DataIntegrityViolationException duplicate) {
