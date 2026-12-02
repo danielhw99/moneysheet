@@ -2,6 +2,9 @@ package com.danielhw99.paymentmethod;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.sql.DriverManager;
 import java.time.LocalDateTime;
@@ -29,7 +32,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.mysql.MySQLContainer;
 
-@SpringBootTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=false"})
+@org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+@SpringBootTest(properties = {"moneysheet.payment-methods.required=true", "spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=false"})
 @ContextConfiguration(initializers = PaymentMethodIntegrationTest.Database.class)
 class PaymentMethodIntegrationTest {
     static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4.13")
@@ -70,6 +74,8 @@ class PaymentMethodIntegrationTest {
     }
 
     @Autowired com.danielhw99.paymentmethod.service.PaymentMethodService service;
+    @Autowired org.springframework.test.web.servlet.MockMvc mvc;
+    @Autowired com.danielhw99.summary.service.SummaryService summaries;
     @Autowired UserRepository users;
     @Autowired PaymentMethodRepository methods;
     @Autowired JdbcTemplate jdbc;
@@ -220,6 +226,172 @@ class PaymentMethodIntegrationTest {
             assertThat(error.getErrorCode()).isEqualTo(com.danielhw99.common.error.ErrorCode.CONFLICT);
             return "conflict";
         }
+    }
+
+    private static final String RECORDS = "/api/v1/months/2026-12";
+
+    @Test
+    void strictTransactionAndPaymentWritesRequireOwnedSelectionForBothDirections() throws Exception {
+        var fixture = recordFixture("required");
+        Long foreignId = methods.findByUser_IdAndNameKey(2L, "현금").orElseThrow().getId();
+        for (String direction : List.of("expense", "income")) {
+            for (String selection : List.of("", ",\"paymentMethodId\":null")) {
+                mvc.perform(post(RECORDS + "/transactions").session(fixture.session()).with(csrf())
+                        .contentType("application/json").content(transactionBody(direction, selection)))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.fieldErrors[0].field").value("paymentMethodId"));
+            }
+            mvc.perform(post(RECORDS + "/transactions").session(fixture.session()).with(csrf())
+                    .contentType("application/json").content(transactionBody(direction, selected(fixture.methodId()))))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.paymentMethodId").value(fixture.methodId().toString()));
+        }
+        for (Long id : List.of(foreignId, Long.MAX_VALUE)) {
+            mvc.perform(post(RECORDS + "/transactions").session(fixture.session()).with(csrf())
+                    .contentType("application/json").content(transactionBody("expense", selected(id))))
+                    .andExpect(status().isNotFound());
+            mvc.perform(post(RECORDS + "/fixed-payments").session(fixture.session()).with(csrf())
+                    .contentType("application/json").content(paymentBody(fixture.itemId(), selected(id))))
+                    .andExpect(status().isNotFound());
+        }
+        for (String selection : List.of("", ",\"paymentMethodId\":null")) {
+            mvc.perform(post(RECORDS + "/fixed-payments").session(fixture.session()).with(csrf())
+                    .contentType("application/json").content(paymentBody(fixture.itemId(), selection)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("paymentMethodId"));
+        }
+        mvc.perform(post(RECORDS + "/fixed-payments").session(fixture.session()).with(csrf())
+                .contentType("application/json").content(paymentBody(fixture.itemId(), selected(fixture.methodId()))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.paymentMethodId").value(fixture.methodId().toString()));
+        mvc.perform(get(RECORDS + "/transactions").session(fixture.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(2))
+                .andExpect(jsonPath("$.rows[0].paymentMethodId").value(fixture.methodId().toString()));
+        mvc.perform(get(RECORDS + "/fixed-payments").session(fixture.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rows[0].paymentMethodId").value(fixture.methodId().toString()));
+    }
+
+    @Test
+    void legacyNullReadsRequireSelectionOnEditAndSummaryAmountsStayTheSame() throws Exception {
+        var fixture = recordFixture("legacy-edit");
+        var ids = seedLegacyRecords(fixture);
+        var before = summaries.daily(fixture.ownerId(), java.time.LocalDate.of(2026, 12, 2));
+        var monthlyBefore = summaries.monthly(fixture.ownerId(), java.time.YearMonth.of(2026, 12));
+        for (String kind : List.of("transactions", "memos", "fixed-payments")) {
+            mvc.perform(get(RECORDS + "/" + kind + "/" + ids.get(kind)).session(fixture.session()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.paymentMethodId").hasJsonPath())
+                    .andExpect(jsonPath("$.paymentMethodId").value(org.hamcrest.Matchers.nullValue()));
+        }
+        mvc.perform(put(RECORDS + "/transactions/" + ids.get("transactions")).session(fixture.session()).with(csrf())
+                .contentType("application/json").content(transactionBody("expense", "")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(RECORDS + "/fixed-payments/" + ids.get("fixed-payments")).session(fixture.session()).with(csrf())
+                .contentType("application/json").content(paymentBody(fixture.itemId(), "")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(RECORDS + "/transactions/" + ids.get("transactions")).session(fixture.session()).with(csrf())
+                .contentType("application/json").content(transactionBody("expense", selected(fixture.methodId()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paymentMethodId").value(fixture.methodId().toString()));
+        mvc.perform(put(RECORDS + "/fixed-payments/" + ids.get("fixed-payments")).session(fixture.session()).with(csrf())
+                .contentType("application/json").content(paymentBody(fixture.itemId(), selected(fixture.methodId()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paymentMethodId").value(fixture.methodId().toString()));
+        mvc.perform(put(RECORDS + "/memos/" + ids.get("memos")).session(fixture.session()).with(csrf())
+                .contentType("application/json").content(memoBody(selected(fixture.methodId()))))
+                .andExpect(status().isOk());
+        var after = summaries.daily(fixture.ownerId(), java.time.LocalDate.of(2026, 12, 2));
+        assertThat(after.mainBalance()).isEqualTo(before.mainBalance());
+        assertThat(after.freeBalance()).isEqualTo(before.freeBalance());
+        assertThat(summaries.monthly(fixture.ownerId(), java.time.YearMonth.of(2026, 12))).isEqualTo(monthlyBefore);
+        mvc.perform(get("/api/v1/summaries/daily").param("date", "2026-12-02").session(fixture.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transactions[0].paymentMethodId").value(fixture.methodId().toString()))
+                .andExpect(jsonPath("$.activeMemos[0].paymentMethodId").value(fixture.methodId().toString()))
+                .andExpect(jsonPath("$.payments[0].record.paymentMethodId").value(fixture.methodId().toString()));
+    }
+
+    @Test
+    void memoSelectionIsOptionalClearsOnOmissionAndCompletionPreservesIt() throws Exception {
+        var fixture = recordFixture("memo-selection");
+        Long foreignId = methods.findByUser_IdAndNameKey(2L, "현금").orElseThrow().getId();
+        mvc.perform(post(RECORDS + "/memos").session(fixture.session()).with(csrf())
+                .contentType("application/json").content(memoBody(selected(foreignId))))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(RECORDS + "/memos").session(fixture.session()).with(csrf())
+                .contentType("application/json").content(memoBody("")))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.paymentMethodId").value(org.hamcrest.Matchers.nullValue()));
+        Long id = jdbc.queryForObject("SELECT id FROM money_memos WHERE monthly_budget_id=?", Long.class, fixture.budgetId());
+        mvc.perform(put(RECORDS + "/memos/" + id).session(fixture.session()).with(csrf())
+                .contentType("application/json").content(memoBody(selected(fixture.methodId()))))
+                .andExpect(status().isOk());
+        mvc.perform(put(RECORDS + "/memos/" + id + "/completion").session(fixture.session()).with(csrf())
+                .contentType("application/json").content("{\"completedOn\":\"2026-12-03\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paymentMethodId").value(fixture.methodId().toString()));
+        mvc.perform(delete(RECORDS + "/memos/" + id + "/completion").session(fixture.session()).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paymentMethodId").value(fixture.methodId().toString()));
+        for (String selection : List.of("", ",\"paymentMethodId\":null")) {
+            mvc.perform(put(RECORDS + "/memos/" + id).session(fixture.session()).with(csrf())
+                    .contentType("application/json").content(memoBody(selected(fixture.methodId()))))
+                    .andExpect(status().isOk());
+            mvc.perform(put(RECORDS + "/memos/" + id).session(fixture.session()).with(csrf())
+                    .contentType("application/json").content(memoBody(selection)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.paymentMethodId").value(org.hamcrest.Matchers.nullValue()));
+        }
+        mvc.perform(get(RECORDS + "/memos").param("date", "2026-12-02").session(fixture.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rows[0].paymentMethodId").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void deletingLegacyRecordsNeverRequiresBackfillingASelection() throws Exception {
+        var fixture = recordFixture("legacy-delete");
+        var ids = seedLegacyRecords(fixture);
+        for (String kind : List.of("transactions", "memos", "fixed-payments")) {
+            mvc.perform(delete(RECORDS + "/" + kind + "/" + ids.get(kind)).session(fixture.session()).with(csrf()))
+                    .andExpect(status().isNoContent());
+        }
+    }
+
+    private record RecordFixture(Long ownerId, Long budgetId, Long itemId, Long methodId,
+            org.springframework.mock.web.MockHttpSession session) {}
+
+    private RecordFixture recordFixture(String suffix) {
+        User owner = user(suffix + "@example.com");
+        owner.initializePaymentMethods();
+        users.saveAndFlush(owner);
+        jdbc.update("INSERT INTO monthly_budgets(user_id,month_start,food_start_date,setup_status,food_weekday,food_saturday,food_sunday,created_at,updated_at) VALUES(?,'2026-12-01','2026-12-01','READY',11000,15000,10000,NOW(6),NOW(6))", owner.getId());
+        Long budget = jdbc.queryForObject("SELECT id FROM monthly_budgets WHERE user_id=?", Long.class, owner.getId());
+        jdbc.update("INSERT INTO fixed_budget_items(monthly_budget_id,name,amount,created_at,updated_at) VALUES(?,'Rent',100000,NOW(6),NOW(6))", budget);
+        Long item = jdbc.queryForObject("SELECT id FROM fixed_budget_items WHERE monthly_budget_id=?", Long.class, budget);
+        Long method = methods.findByUser_IdAndNameKey(owner.getId(), "현금").orElseThrow().getId();
+        var context = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+                com.danielhw99.auth.security.AuthPrincipal.from(owner), null, List.of()));
+        var session = new org.springframework.mock.web.MockHttpSession();
+        session.setAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
+        session.setAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LOGIN_AT, java.time.Instant.now());
+        session.setAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LAST_SEEN, java.time.Instant.now());
+        return new RecordFixture(owner.getId(), budget, item, method, session);
+    }
+
+    private java.util.Map<String, Long> seedLegacyRecords(RecordFixture fixture) {
+        jdbc.update("INSERT INTO main_transactions(monthly_budget_id,occurred_on,occurred_time,title,amount,direction,created_at,updated_at) VALUES(?,'2026-12-02','12:30','Legacy',100,'EXPENSE',NOW(6),NOW(6))", fixture.budgetId());
+        jdbc.update("INSERT INTO money_memos(monthly_budget_id,occurred_on,occurred_time,title,amount,direction,created_at,updated_at) VALUES(?,'2026-12-02','12:30','Legacy',100,'EXPENSE',NOW(6),NOW(6))", fixture.budgetId());
+        jdbc.update("INSERT INTO fixed_payments(fixed_budget_item_id,occurred_on,occurred_time,title,amount,created_at,updated_at) VALUES(?,'2026-12-02','12:30','Legacy',100,NOW(6),NOW(6))", fixture.itemId());
+        return java.util.Map.of(
+                "transactions", jdbc.queryForObject("SELECT id FROM main_transactions WHERE monthly_budget_id=?", Long.class, fixture.budgetId()),
+                "memos", jdbc.queryForObject("SELECT id FROM money_memos WHERE monthly_budget_id=?", Long.class, fixture.budgetId()),
+                "fixed-payments", jdbc.queryForObject("SELECT id FROM fixed_payments WHERE fixed_budget_item_id=?", Long.class, fixture.itemId()));
+    }
+
+    private String selected(Long id) { return ",\"paymentMethodId\":\"" + id + "\""; }
+
+    private String transactionBody(String direction, String selection) {
+        return "{\"date\":\"2026-12-02\",\"time\":\"12:30\",\"title\":\"Record\",\"amount\":100,\"direction\":\""
+                + direction + "\",\"categoryId\":null" + selection + "}";
+    }
+
+    private String memoBody(String selection) {
+        return "{\"date\":\"2026-12-02\",\"time\":\"12:30\",\"title\":\"Memo\",\"amount\":100,\"direction\":\"expense\"" + selection + "}";
+    }
+
+    private String paymentBody(Long item, String selection) {
+        return "{\"date\":\"2026-12-02\",\"time\":\"12:30\",\"title\":\"Payment\",\"amount\":100,\"budgetItemId\":\"" + item + "\"" + selection + "}";
     }
 
     private User user(String email) {

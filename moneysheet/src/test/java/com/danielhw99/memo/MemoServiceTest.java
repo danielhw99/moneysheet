@@ -26,9 +26,9 @@ class MemoServiceTest {
 
  final MoneyMemoRepository records=mock(MoneyMemoRepository.class);
  final MonthlyBudgetRepository budgets=mock(MonthlyBudgetRepository.class);
- final MemoService service=new MemoService(records,budgets,users);
+ final MemoService service=new MemoService(records,budgets,users, mock(com.danielhw99.paymentmethod.service.PaymentMethodSelection.class));
  final YearMonth month=YearMonth.of(2026,11);
- MemoInput input(long amount) { return new MemoInput(month.atDay(2),LocalTime.NOON,"  정산  ",amount,MemoDirectionValue.EXPENSE); }
+ MemoInput input(long amount) { return new MemoInput(month.atDay(2),LocalTime.NOON,"  정산  ",amount,MemoDirectionValue.EXPENSE, null); }
  MonthlyBudget ready() {
   var user=mock(User.class);when(user.getId()).thenReturn(1L);
   var budget=new MonthlyBudget(user,month.atDay(1),BudgetSetupStatus.READY,1L,1L,1L);
@@ -49,7 +49,7 @@ class MemoServiceTest {
  @Test void validatesMoneyMonthTimeTitleAndDirection() {
   ready();
   for(long amount:new long[]{0,-1,10_000_000_000L}) code(ErrorCode.VALIDATION,()->service.create(1L,month,input(amount)));
-  for(MemoInput value:List.of(new MemoInput(month.plusMonths(1).atDay(1),LocalTime.NOON,"x",1L,MemoDirectionValue.EXPENSE),new MemoInput(month.atDay(1),LocalTime.of(1,2,3),"x",1L,MemoDirectionValue.EXPENSE),new MemoInput(month.atDay(1),LocalTime.NOON," ",1L,MemoDirectionValue.EXPENSE),new MemoInput(month.atDay(1),LocalTime.NOON,"x".repeat(256),1L,MemoDirectionValue.EXPENSE),new MemoInput(month.atDay(1),LocalTime.NOON,"x",1L,null))) code(ErrorCode.VALIDATION,()->service.create(1L,month,value));
+  for(MemoInput value:List.of(new MemoInput(month.plusMonths(1).atDay(1),LocalTime.NOON,"x",1L,MemoDirectionValue.EXPENSE, null),new MemoInput(month.atDay(1),LocalTime.of(1,2,3),"x",1L,MemoDirectionValue.EXPENSE, null),new MemoInput(month.atDay(1),LocalTime.NOON," ",1L,MemoDirectionValue.EXPENSE, null),new MemoInput(month.atDay(1),LocalTime.NOON,"x".repeat(256),1L,MemoDirectionValue.EXPENSE, null),new MemoInput(month.atDay(1),LocalTime.NOON,"x",1L,null, null))) code(ErrorCode.VALIDATION,()->service.create(1L,month,value));
   verifyNoInteractions(records);
  }
  @Test void missingMemoIsNotFoundRegardlessOfOwnersBudget() {
@@ -69,13 +69,13 @@ class MemoServiceTest {
  }
  @Test void updatesDoNotEraseCurrentCompletionDate() {
   var row=record(month.atDay(4));
-  var result=service.update(1L,month,91L,new MemoInput(month.atDay(3),LocalTime.of(10,30),"  변경  ",500L,MemoDirectionValue.INCOME));
+  var result=service.update(1L,month,91L,new MemoInput(month.atDay(3),LocalTime.of(10,30),"  변경  ",500L,MemoDirectionValue.INCOME, null));
   assertThat(result.completedOn()).isEqualTo(month.atDay(4));assertThat(row.getTitle()).isEqualTo("변경");assertThat(result.amount()).isEqualTo(500);
   verify(records).findLockedById(91L);
  }
  @Test void movingOccurrenceAfterCompletionIsRejectedWithoutMutation() {
   var row=record(month.atDay(4));
-  code(ErrorCode.VALIDATION,()->service.update(1L,month,91L,new MemoInput(month.atDay(5),LocalTime.NOON,"변경",1L,MemoDirectionValue.EXPENSE)));
+  code(ErrorCode.VALIDATION,()->service.update(1L,month,91L,new MemoInput(month.atDay(5),LocalTime.NOON,"변경",1L,MemoDirectionValue.EXPENSE, null)));
   assertThat(row.getOccurredOn()).isEqualTo(month.atDay(2));assertThat(row.getTitle()).isEqualTo("원본");
  }
  @Test void deletionUsesTheSameWriteLockAsOtherEdits() {

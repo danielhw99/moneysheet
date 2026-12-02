@@ -28,4 +28,22 @@ class PaymentMethodOpenApiTest {
             });
         }
     }
+    @Test void inputRequirednessTracksExplicitTransitionSetting() {
+        var converter = io.swagger.v3.core.converter.ModelConverters.getInstance();
+        var input = converter.resolveAsResolvedSchema(new io.swagger.v3.core.converter.AnnotatedType(
+                com.danielhw99.transaction.api.TransactionInput.class)).schema;
+        var payment = converter.resolveAsResolvedSchema(new io.swagger.v3.core.converter.AnnotatedType(
+                com.danielhw99.payment.api.PaymentInput.class)).schema;
+        var api = new OpenAPI().components(new Components()
+                .addSchemas("TransactionInput", input).addSchemas("PaymentInput", payment));
+        for (boolean required : new boolean[] {false, true}) {
+            new com.danielhw99.common.config.OpenApiConfiguration().paymentMethodInputSchemas(required).customise(api);
+            for (var schema : java.util.List.of(input, payment)) {
+                assertThat(schema.getRequired().contains("paymentMethodId")).isEqualTo(required);
+                var property = (io.swagger.v3.oas.models.media.Schema<?>) schema.getProperties().get("paymentMethodId");
+                assertThat(property.getNullable()).isEqualTo(!required);
+                assertThat(schema.getRequired()).contains("date", "time", "amount");
+            }
+        }
+    }
 }

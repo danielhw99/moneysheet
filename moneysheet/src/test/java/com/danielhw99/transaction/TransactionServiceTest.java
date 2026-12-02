@@ -27,10 +27,10 @@ class TransactionServiceTest {
     final MainTransactionRepository records = mock(MainTransactionRepository.class);
     final MonthlyBudgetRepository budgets = mock(MonthlyBudgetRepository.class);
     final CategoryRepository categories = mock(CategoryRepository.class);
-    final TransactionService service = new TransactionService(records, budgets, categories,users);
+    final TransactionService service = new TransactionService(records, budgets, categories,users, mock(com.danielhw99.paymentmethod.service.PaymentMethodSelection.class));
     final YearMonth month = YearMonth.of(2026, 11);
     TransactionInput input(long amount, ApiId category) {
-        return new TransactionInput(month.atDay(1), LocalTime.NOON, "점심", amount, TransactionDirectionValue.EXPENSE, category);
+        return new TransactionInput(month.atDay(1), LocalTime.NOON, "점심", amount, TransactionDirectionValue.EXPENSE, category, null);
     }
     void ready() {
         var budget = new MonthlyBudget(mock(User.class),month.atDay(1),BudgetSetupStatus.READY,1L,1L,1L);
@@ -42,7 +42,7 @@ class TransactionServiceTest {
     }
     @Test void zeroAndWrongMonthAreRejectedBeforeSave() {
         ready(); assertCode(ErrorCode.VALIDATION, () -> service.create(1L,month,input(0L,null)));
-        var wrong = new TransactionInput(month.plusMonths(1).atDay(1),LocalTime.NOON,"x",1L,TransactionDirectionValue.EXPENSE,null);
+        var wrong = new TransactionInput(month.plusMonths(1).atDay(1),LocalTime.NOON,"x",1L,TransactionDirectionValue.EXPENSE,null, null);
         assertCode(ErrorCode.VALIDATION, () -> service.create(1L,month,wrong));
         verifyNoInteractions(records);
     }

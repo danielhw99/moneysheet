@@ -64,7 +64,7 @@ class PaymentMvcTest {
     private final String path = "/api/v1/months/2026-11/fixed-payments";
     private final String valid = "{\"date\":\"2026-11-01\",\"time\":\"12:30\",\"title\":\"점심\",\"amount\":9000,\"budgetItemId\":\"51\"}";
     private PaymentResponse response() {
-        return new PaymentResponse(new ApiId(91L),java.time.LocalDate.of(2026,11,1),java.time.LocalTime.of(12,30),"점심",9000L,new ApiId(51L));
+        return new PaymentResponse(new ApiId(91L),java.time.LocalDate.of(2026,11,1),java.time.LocalTime.of(12,30),"점심",9000L,new ApiId(51L), null);
     }
     @Test void createAndGetReturnDirectDtoAndNoStore() throws Exception {
         when(service.create(org.mockito.ArgumentMatchers.eq(7L),any(),any())).thenReturn(response());

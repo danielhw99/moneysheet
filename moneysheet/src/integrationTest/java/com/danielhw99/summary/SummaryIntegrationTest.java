@@ -78,7 +78,7 @@ import org.testcontainers.mysql.MySQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties={"spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","spring.profiles.active=local"})
+        properties={"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","spring.profiles.active=local"})
 @AutoConfigureMockMvc
 @Import(SummaryIntegrationTest.TestClock.class)
 @ContextConfiguration(initializers=SummaryIntegrationTest.Database.class)
@@ -159,9 +159,9 @@ class SummaryIntegrationTest {
         String key=UUID.randomUUID().toString();var category=categories.saveAndFlush(new Category(owner,CategoryScope.FIXED_BUDGET,CategoryDirection.NONE,key,key));
         return items.saveAndFlush(new FixedBudgetItem(budget,category,"Ordinary fixed cost",amount));
     }
-    TransactionInput transaction(int day,long amount,TransactionDirectionValue direction) { return new TransactionInput(month.atDay(day),LocalTime.NOON,"Main",amount,direction,null); }
-    MemoInput memo(int day,long amount,MemoDirectionValue direction) { return new MemoInput(month.atDay(day),LocalTime.NOON,"Temporary",amount,direction); }
-    PaymentInput payment(int day,long amount,Long item) { return new PaymentInput(month.atDay(day),LocalTime.NOON,"Payment",amount,new ApiId(item)); }
+    TransactionInput transaction(int day,long amount,TransactionDirectionValue direction) { return new TransactionInput(month.atDay(day),LocalTime.NOON,"Main",amount,direction,null, null); }
+    MemoInput memo(int day,long amount,MemoDirectionValue direction) { return new MemoInput(month.atDay(day),LocalTime.NOON,"Temporary",amount,direction, null); }
+    PaymentInput payment(int day,long amount,Long item) { return new PaymentInput(month.atDay(day),LocalTime.NOON,"Payment",amount,new ApiId(item), null); }
     void code(ErrorCode expected,Runnable call) { assertThatThrownBy(call::run).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(expected); }
 
     @Test void dailyIncludesGeneralIncomeInFreeBalanceOnceAndExcludesFuturePayments() {
@@ -217,7 +217,7 @@ class SummaryIntegrationTest {
         User owner=user();ready(owner);User other=user();ready(other);
         transactions.create(other.getId(),month,transaction(1,999999,TransactionDirectionValue.EXPENSE));
         var past=month.minusMonths(1);budget(owner,past,BudgetSetupStatus.READY);
-        transactions.create(owner.getId(),past,new TransactionInput(past.atDay(1),LocalTime.NOON,"Past",999999L,TransactionDirectionValue.EXPENSE,null));
+        transactions.create(owner.getId(),past,new TransactionInput(past.atDay(1),LocalTime.NOON,"Past",999999L,TransactionDirectionValue.EXPENSE,null, null));
         assertThat(service.daily(owner.getId(),month.atDay(1)).freeBalance()).isEqualTo(11000);
         var historical=service.home(owner.getId(),past);assertThat(historical.asOfDate()).isEqualTo(past.atEndOfMonth());assertThat(historical.days()).hasSize(31);assertThat(historical.freeBalance()).isEqualTo(341000-999999);
         User missing=user();long before=budgets.count();

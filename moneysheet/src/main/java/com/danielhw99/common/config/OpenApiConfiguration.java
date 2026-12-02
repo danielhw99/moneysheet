@@ -98,6 +98,26 @@ public class OpenApiConfiguration {
     }
 
     @Bean
+    public GlobalOpenApiCustomizer paymentMethodInputSchemas(
+            @org.springframework.beans.factory.annotation.Value("${moneysheet.payment-methods.required:true}") boolean required) {
+        return openApi -> {
+            if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) return;
+            for (String name : java.util.List.of("TransactionInput", "PaymentInput")) {
+                var schema = openApi.getComponents().getSchemas().get(name);
+                if (schema == null || schema.getProperties() == null) continue;
+                var property = (io.swagger.v3.oas.models.media.Schema<?>) schema.getProperties().get("paymentMethodId");
+                if (property == null) continue;
+                property.setNullable(!required);
+                var fields = new java.util.ArrayList<String>();
+                if (schema.getRequired() != null) fields.addAll(schema.getRequired());
+                fields.remove("paymentMethodId");
+                if (required) fields.add("paymentMethodId");
+                schema.setRequired(fields);
+            }
+        };
+    }
+
+    @Bean
     public PropertyCustomizer temporalApiSchemas() {
         return (schema, type) -> {
             if (type.getType() == null) {

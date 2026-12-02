@@ -79,6 +79,19 @@ class IdempotentWritesTest {
             .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.UNAUTHENTICATED);
         verifyNoInteractions(receipts);
     }
+    record ExtendedInput(String title, long amount, com.danielhw99.common.api.ApiId paymentMethodId) {}
+    @Test void legacyReceiptReplaysWithNullPaymentMethodAndConflictsWhenSelectionChanges() {
+        first();
+        Supplier<Result> create = mock(Supplier.class);
+        assertThat(writes.execute(7L, key, "transactions", month, new ExtendedInput("Lunch", 9000, null),
+                create, id -> new Result(id, "current"), Result::id)).isEqualTo(new Result(11, "current"));
+        assertThatThrownBy(() -> writes.execute(7L, key, "transactions", month,
+                new ExtendedInput("Lunch", 9000, new com.danielhw99.common.api.ApiId(10L)),
+                create, id -> new Result(id, "current"), Result::id))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.CONFLICT);
+        verifyNoInteractions(create);
+    }
+
     @Test void deletedResourceDoesNotRecreateIt() {
         first();Supplier<Result> create=mock(Supplier.class);
         assertThatThrownBy(()->writes.execute(7L,key,"transactions",month,new Input("Lunch",9000),create,
