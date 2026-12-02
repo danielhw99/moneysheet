@@ -532,3 +532,13 @@ POST /api/v1/auth/session은 본문 없이 MS_REMEMBER 쿠키·CSRF로 호출합
 - V15 적용부터 새 BE 전환까지는 가입 요청을 잠시 중지합니다. 구 BE는 기본 목록을 생성하지 않으므로 이 구간에 가입한 사용자의 누락을 방지하기 위한 절차입니다.
 - 최신 앱의 JPA 매핑에는 V15가 필요합니다. 개발·운영 DB 적용은 백업과 승인 후 전용 migration 명령으로 수행합니다.
 - 빠른 테스트는 `test`, 격리 MySQL 검증은 `integrationTest --tests '*PaymentMethodIntegrationTest' --tests '*SignupConsentMigrationTest'`로 실행합니다.
+
+
+## 결제수단 관리 API — BE #64 2차
+
+- `GET /api/v1/payment-methods`는 본인 목록을 `{items: [{id, name}]}`로 반환합니다. 이름·ID 오름차순이며 응답 ID는 문자열입니다.
+- `POST /api/v1/payment-methods`는 `{name}`으로 생성하거나 동일한 정규화 이름의 기존 항목을 재사용하고 200을 반환합니다.
+- `PATCH /api/v1/payment-methods/{id}`는 기본 항목을 포함한 이름을 수정하고 ID를 유지합니다. 다른 항목과 중복이면 409 CONFLICT/name, 타인·미존재 ID는 404입니다.
+- 이름은 Unicode 앞뒤 공백 제거 후 1~100자이며 내부 공백을 유지합니다. 대소문자 무시 비교 키도 100자를 넘을 수 없습니다.
+- 생성·수정은 사용자 행 잠금으로 직렬화합니다. 세션 인증·쓰기 CSRF·no-store 응답과 기존 ApiError 규격을 적용합니다.
+- local Swagger UI의 `payment-methods` 그룹에서 확인할 수 있습니다. 기록 요청의 결제수단 필수 검증은 3차 작업입니다.

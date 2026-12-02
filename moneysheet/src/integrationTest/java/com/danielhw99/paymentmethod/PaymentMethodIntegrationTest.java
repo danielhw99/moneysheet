@@ -69,6 +69,7 @@ class PaymentMethodIntegrationTest {
         }
     }
 
+    @Autowired com.danielhw99.paymentmethod.service.PaymentMethodService service;
     @Autowired UserRepository users;
     @Autowired PaymentMethodRepository methods;
     @Autowired JdbcTemplate jdbc;
@@ -144,6 +145,81 @@ class PaymentMethodIntegrationTest {
         assertThatThrownBy(() -> jdbc.update("UPDATE main_transactions SET payment_method_id=9223372036854775807 WHERE id=1"))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(methods.findById(methodId)).isPresent();
+    }
+
+    @Test
+    void concurrentCreatesReuseOneCommittedId() throws Exception {
+        User owner = user("concurrent-create@example.com");
+        owner.initializePaymentMethods();
+        Long userId = users.saveAndFlush(owner).getId();
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                start.await();
+                return service.createOrReuse(userId, " My Card ");
+            });
+            var second = executor.submit(() -> {
+                start.await();
+                return service.createOrReuse(userId, "MY CARD");
+            });
+            start.countDown();
+            assertThat(first.get(30, java.util.concurrent.TimeUnit.SECONDS).id())
+                    .isEqualTo(second.get(30, java.util.concurrent.TimeUnit.SECONDS).id());
+        }
+        assertThat(service.list(userId)).hasSize(4);
+        assertThat(methods.findByUser_IdAndNameKey(userId, "my card")).isPresent();
+    }
+
+    @Test
+    void apiRenamesDefaultKeepsIdentityAndRejectsDuplicateAndForeignIds() {
+        User owner = user("management@example.com");
+        owner.initializePaymentMethods();
+        Long userId = users.saveAndFlush(owner).getId();
+        Long creditId = methods.findByUser_IdAndNameKey(userId, "신용카드").orElseThrow().getId();
+        assertThat(service.update(userId, creditId, " Personal Card ").id().value()).isEqualTo(creditId);
+        assertThat(service.createOrReuse(userId, "PERSONAL CARD").id().value()).isEqualTo(creditId);
+        assertThatThrownBy(() -> service.update(userId, creditId, "현금"))
+                .isInstanceOf(com.danielhw99.common.error.ApiException.class)
+                .extracting("errorCode").isEqualTo(com.danielhw99.common.error.ErrorCode.CONFLICT);
+        assertThat(methods.findById(creditId).orElseThrow().getName()).isEqualTo("Personal Card");
+        assertThatThrownBy(() -> service.update(2L, creditId, "Foreign"))
+                .isInstanceOf(com.danielhw99.common.error.ApiException.class)
+                .extracting("errorCode").isEqualTo(com.danielhw99.common.error.ErrorCode.NOT_FOUND);
+        assertThatThrownBy(() -> service.update(userId, Long.MAX_VALUE, "Missing"))
+                .isInstanceOf(com.danielhw99.common.error.ApiException.class)
+                .extracting("errorCode").isEqualTo(com.danielhw99.common.error.ErrorCode.NOT_FOUND);
+        var ownNames = service.list(userId).stream().map(value -> value.name()).toList();
+        assertThat(ownNames).containsExactly("Personal Card", "체크카드", "현금");
+        assertThat(service.list(2L)).extracting(value -> value.id().value()).doesNotContain(creditId);
+    }
+
+    @Test
+    void concurrentRenamesToSameNameKeepOneWinnerAndTheLosersOriginal() throws Exception {
+        Long raceUserId = users.saveAndFlush(user("rename-race@example.com")).getId();
+        Long firstId = service.createOrReuse(raceUserId, "First").id().value();
+        Long secondId = service.createOrReuse(raceUserId, "Second").id().value();
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> renameResult(start, raceUserId, firstId));
+            var second = executor.submit(() -> renameResult(start, raceUserId, secondId));
+            start.countDown();
+            assertThat(List.of(first.get(30, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(30, java.util.concurrent.TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder("saved", "conflict");
+        }
+        assertThat(service.list(raceUserId)).filteredOn(value -> value.name().equals("Shared")).hasSize(1);
+        assertThat(service.list(raceUserId)).filteredOn(value -> List.of("First", "Second").contains(value.name())).hasSize(1);
+    }
+
+    private String renameResult(java.util.concurrent.CountDownLatch start, Long userId, Long id) throws InterruptedException {
+        start.await();
+        try {
+            service.update(userId, id, "Shared");
+            return "saved";
+        } catch (com.danielhw99.common.error.ApiException error) {
+            assertThat(error.getErrorCode()).isEqualTo(com.danielhw99.common.error.ErrorCode.CONFLICT);
+            return "conflict";
+        }
     }
 
     private User user(String email) {

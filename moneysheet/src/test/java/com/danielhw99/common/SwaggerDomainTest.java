@@ -23,13 +23,12 @@ class SwaggerDomainTest {
         var page = converter.resolveAsResolvedSchema(new io.swagger.v3.core.converter.AnnotatedType(com.danielhw99.transaction.api.TransactionList.class));
         assertThat(page.schema.getRequired()).containsExactlyInAnyOrder("rows","nextCursor","expenseTotal","incomeTotal","total");
     }
-    @Test void nineIndependentDomainGroupsAreDeclared() throws Exception {
+    @Test void independentDomainGroupsAreDeclared() throws Exception {
         var methods = Arrays.stream(OpenApiConfiguration.class.getDeclaredMethods())
                 .filter(method -> method.getReturnType() == GroupedOpenApi.class).toList();
-        assertThat(methods).hasSize(9);
         var names = new java.util.ArrayList<String>();
         for (var method : methods) names.add(((GroupedOpenApi) method.invoke(new OpenApiConfiguration())).getGroup());
-        assertThat(names).containsExactlyInAnyOrder("auth", "categories", "budgets", "transactions", "memos", "payments", "cash-flows", "summaries", "balance-checks");
+        assertThat(names).containsExactlyInAnyOrder("auth", "categories", "payment-methods", "budgets", "transactions", "memos", "payments", "cash-flows", "summaries", "balance-checks");
     }
     @Test void memoResponsesDeclareAllRequiredFields() {
         var converter=io.swagger.v3.core.converter.ModelConverters.getInstance();

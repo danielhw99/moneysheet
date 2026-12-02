@@ -51,6 +51,12 @@ public class OpenApiConfiguration {
     }
 
     @Bean
+    public GroupedOpenApi paymentMethodDocumentation() {
+        return GroupedOpenApi.builder().group("payment-methods").pathsToMatch(
+                "/api/v1/payment-methods", "/api/v1/payment-methods/**").build();
+    }
+
+    @Bean
     public GroupedOpenApi budgetDocumentation() {
         return GroupedOpenApi.builder().group("budgets").pathsToMatch(
                 "/api/v1/months/*/budget", "/api/v1/months/*/budget-preparation",
