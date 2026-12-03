@@ -29,7 +29,7 @@ class PaymentMethodInitializationTest {
             User user = call.getArgument(0);
             assertThat(user.isPaymentMethodsInitialized()).isTrue();
             assertThat(user.getPaymentMethods()).extracting(PaymentMethod::getName)
-                    .containsExactly("신용카드", "체크카드", "현금");
+                    .containsExactly("신용카드", "체크카드", "현금", "체크카드", "계좌이체", "현금");
             assertThat(user.getPaymentMethods()).allSatisfy(method -> assertThat(method.getUser()).isSameAs(user));
             ReflectionTestUtils.setField(user, "id", 1L);
             return user;
@@ -48,8 +48,8 @@ class PaymentMethodInitializationTest {
         PaymentMethod credit = user.getPaymentMethods().getFirst();
         credit.rename("현대 신용카드", "현대 신용카드");
         user.initializePaymentMethods();
-        assertThat(user.getPaymentMethods()).hasSize(3).extracting(PaymentMethod::getName)
-                .containsExactly("현대 신용카드", "체크카드", "현금");
+        assertThat(user.getPaymentMethods()).hasSize(6).extracting(PaymentMethod::getName)
+                .containsExactly("현대 신용카드", "체크카드", "현금", "체크카드", "계좌이체", "현금");
         assertThat(user.getPaymentMethods().getFirst()).isSameAs(credit);
     }
 

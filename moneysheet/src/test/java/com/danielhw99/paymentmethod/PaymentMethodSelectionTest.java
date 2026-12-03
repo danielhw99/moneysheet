@@ -40,7 +40,16 @@ class PaymentMethodSelectionTest {
 
     @Test void ownedSelectionIsReturnedForPersistence() {
         PaymentMethod method = mock(PaymentMethod.class);
+        when(method.getDirection()).thenReturn(com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE);
         when(methods.findByIdAndUser_Id(10L, 7L)).thenReturn(Optional.of(method));
         assertThat(new PaymentMethodSelection(methods, true).resolve(7L, new ApiId(10L), true)).isSameAs(method);
+    }
+    @Test void rejectsOppositeDirectionForAnOwnedMethod() {
+        PaymentMethod method = mock(PaymentMethod.class);
+        when(method.getDirection()).thenReturn(com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE);
+        when(methods.findByIdAndUser_Id(10L, 7L)).thenReturn(Optional.of(method));
+        assertThatThrownBy(() -> new PaymentMethodSelection(methods, true).resolve(7L, new ApiId(10L), true,
+                com.danielhw99.paymentmethod.api.PaymentMethodDirection.INCOME))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.VALIDATION);
     }
 }

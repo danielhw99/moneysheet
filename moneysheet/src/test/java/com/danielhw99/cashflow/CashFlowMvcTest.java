@@ -64,7 +64,7 @@ class CashFlowMvcTest {
     private final String path = "/api/v1/months/2026-11/cash-flows";
     private final String valid = "{\"date\":\"2026-11-01\",\"time\":\"12:30\",\"title\":\"점심\",\"amount\":9000,\"kind\":\"extraExpense\"}";
     private CashFlowResponse response() {
-        return new CashFlowResponse(new ApiId(91L),java.time.LocalDate.of(2026,11,1),java.time.LocalTime.of(12,30),"점심",9000L,CashFlowKindValue.EXTRA_EXPENSE);
+        return new CashFlowResponse(new ApiId(91L),java.time.LocalDate.of(2026,11,1),java.time.LocalTime.of(12,30),"점심",9000L,CashFlowKindValue.EXTRA_EXPENSE,null);
     }
     @Test void createAndGetReturnDirectDtoAndNoStore() throws Exception {
         when(service.create(org.mockito.ArgumentMatchers.eq(7L),any(),any())).thenReturn(response());

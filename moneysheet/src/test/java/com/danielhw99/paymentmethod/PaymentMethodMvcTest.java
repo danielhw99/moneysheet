@@ -56,22 +56,22 @@ class PaymentMethodMvcTest {
     }
 
     @Test void listUsesAuthenticatedOwnerAndReturnsItemsAndStringIdWithoutCache() throws Exception {
-        when(methods.list(7L)).thenReturn(List.of(new PaymentMethodResponse(new ApiId(10L), "신용카드")));
-        mvc.perform(get("/api/v1/payment-methods").session(session()))
+        when(methods.list(7L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE)).thenReturn(List.of(new PaymentMethodResponse(new ApiId(10L), "신용카드")));
+        mvc.perform(get("/api/v1/payment-methods").param("direction", "expense").session(session()))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.items[0].id").value("10"))
                 .andExpect(jsonPath("$.items[0].name").value("신용카드"));
-        when(methods.list(7L)).thenReturn(List.of());
-        mvc.perform(get("/api/v1/payment-methods").session(session()))
+        when(methods.list(7L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE)).thenReturn(List.of());
+        mvc.perform(get("/api/v1/payment-methods").param("direction", "expense").session(session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
     }
 
     @Test void postAndPatchBindNameAndPrincipalAndReturn200() throws Exception {
         var result = new PaymentMethodResponse(new ApiId(10L), "Cash");
-        when(methods.createOrReuse(7L, "Cash")).thenReturn(result);
+        when(methods.createOrReuse(7L, "Cash", com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE)).thenReturn(result);
         when(methods.update(7L, 10L, "Cash")).thenReturn(result);
         mvc.perform(post("/api/v1/payment-methods").session(session()).with(csrf())
-                .contentType("application/json").content("{\"name\":\"Cash\"}"))
+                .contentType("application/json").content("{\"name\":\"Cash\",\"direction\":\"expense\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value("10"));
         mvc.perform(patch("/api/v1/payment-methods/10").session(session()).with(csrf())
                 .contentType("application/json").content("{\"name\":\"Cash\"}"))
@@ -112,6 +112,31 @@ class PaymentMethodMvcTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFLICT"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("name"))
                 .andExpect(jsonPath("$.traceId").isNotEmpty());
+    }
+
+    @Test void deleteReturnsNoContentWithoutCacheAndUsesAuthenticatedOwner() throws Exception {
+        mvc.perform(delete("/api/v1/payment-methods/10").session(session()).with(csrf()))
+                .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(""));
+        verify(methods).delete(7L, 10L);
+    }
+
+    @Test void deleteRequiresAuthenticationCsrfAndCanonicalId() throws Exception {
+        mvc.perform(delete("/api/v1/payment-methods/10").with(csrf()))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/v1/payment-methods/10").session(session()))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+        for (String id : List.of("0", "01", "nope", "9223372036854775808")) {
+            mvc.perform(delete("/api/v1/payment-methods/" + id).session(session()).with(csrf()))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(methods);
+    }
+
+    @Test void deleteDoesNotExposeForeignOrMissingMethods() throws Exception {
+        doThrow(new ApiException(ErrorCode.NOT_FOUND)).when(methods).delete(7L, 99L);
+        mvc.perform(delete("/api/v1/payment-methods/99").session(session()).with(csrf()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
     private MockHttpSession session() {

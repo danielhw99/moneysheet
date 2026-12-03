@@ -14,12 +14,13 @@ class PaymentMethodOpenApiTest {
         var get = new Operation();
         var post = new Operation();
         var patch = new Operation();
+        var delete = new Operation();
         var api = new OpenAPI().components(new Components()).paths(new Paths()
                 .addPathItem("/api/v1/payment-methods", new PathItem().get(get).post(post))
-                .addPathItem("/api/v1/payment-methods/{id}", new PathItem().patch(patch)));
+                .addPathItem("/api/v1/payment-methods/{id}", new PathItem().patch(patch).delete(delete)));
         new AuthOpenApiConfiguration().sessionAndCsrfDocumentation().customise(api);
         assertThat(get.getSecurity()).anySatisfy(requirement -> assertThat(requirement).containsKey("sessionCookie"));
-        for (var operation : java.util.List.of(post, patch)) {
+        for (var operation : java.util.List.of(post, patch, delete)) {
             assertThat(operation.getSecurity()).anySatisfy(requirement ->
                     assertThat(requirement).containsKeys("sessionCookie", "csrfToken"));
             assertThat(operation.getParameters()).anySatisfy(parameter -> {

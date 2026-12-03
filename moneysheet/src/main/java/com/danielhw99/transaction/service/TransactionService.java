@@ -40,7 +40,7 @@ public class TransactionService {
         lockOwner(owner);
         MonthlyBudget budget = readyBudget(owner, month);
         validate(month, input);
-        var method = paymentMethods.resolve(owner, input.paymentMethodId(), true);
+        var method = paymentMethods.resolve(owner, input.paymentMethodId(), true, com.danielhw99.paymentmethod.api.PaymentMethodDirection.valueOf(input.direction().name()));
         var record = new MainTransaction(budget, input.date(), input.time(),
                 input.title().strip(), input.amount(), input.direction().entityValue(), category(owner, input));
         record.setPaymentMethod(method);
@@ -53,7 +53,7 @@ public class TransactionService {
         lockOwner(owner);
         MainTransaction record = owned(owner, month, id);
         validate(month, input);
-        var method = paymentMethods.resolve(owner, input.paymentMethodId(), true);
+        var method = paymentMethods.resolve(owner, input.paymentMethodId(), true, com.danielhw99.paymentmethod.api.PaymentMethodDirection.valueOf(input.direction().name()));
         record.update(input.date(), input.time(), input.title().strip(), input.amount(),
                 input.direction().entityValue(), category(owner, input));
         record.setPaymentMethod(method);

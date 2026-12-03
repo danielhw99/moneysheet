@@ -1,6 +1,7 @@
 package com.danielhw99.paymentmethod.service;
 
 import java.util.List;
+import com.danielhw99.paymentmethod.api.PaymentMethodDirection;
 import java.util.Locale;
 import com.danielhw99.auth.security.ActiveAccount;
 import com.danielhw99.common.error.ApiException;
@@ -25,19 +26,30 @@ public class PaymentMethodService {
 
     @Transactional(readOnly = true)
     public List<PaymentMethodResponse> list(Long userId) {
-        return methods.findByUser_IdOrderByNameAscIdAsc(userId).stream()
+        return list(userId, PaymentMethodDirection.EXPENSE);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentMethodResponse> list(Long userId, PaymentMethodDirection direction) {
+        return methods.findByUser_IdAndDirectionOrderByNameAscIdAsc(userId, direction).stream()
                 .map(PaymentMethodResponse::from).toList();
     }
 
     @Transactional
     public PaymentMethodResponse createOrReuse(Long userId, String rawName) {
+        return createOrReuse(userId, rawName, PaymentMethodDirection.EXPENSE);
+    }
+
+    @Transactional
+    public PaymentMethodResponse createOrReuse(Long userId, String rawName, PaymentMethodDirection direction) {
+        if (direction == null) throw new ApiException(ErrorCode.VALIDATION);
         String name = validatedName(rawName);
         String key = name.toLowerCase(Locale.ROOT);
         User owner = lockOwner(userId);
         // All writes share the owner lock, so concurrent requests reuse the committed row.
-        var existing = methods.findByUser_IdAndNameKey(userId, key);
+        var existing = methods.findByUser_IdAndDirectionAndNameKey(userId, direction, key);
         if (existing.isPresent()) return PaymentMethodResponse.from(existing.get());
-        return PaymentMethodResponse.from(methods.saveAndFlush(new PaymentMethod(owner, name, key)));
+        return PaymentMethodResponse.from(methods.saveAndFlush(new PaymentMethod(owner, name, key, direction)));
     }
 
     @Transactional
@@ -48,13 +60,24 @@ public class PaymentMethodService {
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
         String name = validatedName(rawName);
         String key = name.toLowerCase(Locale.ROOT);
-        var duplicate = methods.findByUser_IdAndNameKey(userId, key);
+        var duplicate = methods.findByUser_IdAndDirectionAndNameKey(userId, current.getDirection(), key);
         if (duplicate.isPresent() && !duplicate.get().getId().equals(id)) {
             throw new ApiException(ErrorCode.CONFLICT, "name", "이미 사용 중인 이름입니다.");
         }
         current.rename(name, key);
         methods.flush();
         return PaymentMethodResponse.from(current);
+    }
+
+    @Transactional
+    public void delete(Long userId, Long id) {
+        lockOwner(userId);
+        if (id == null || id < 1) throw new ApiException(ErrorCode.VALIDATION);
+        PaymentMethod current = methods.findByIdAndUser_Id(id, userId)
+                .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+        // Database foreign keys clear references while preserving every financial record.
+        methods.delete(current);
+        methods.flush();
     }
 
     private User lockOwner(Long userId) {

@@ -41,7 +41,7 @@ public class MemoService {
                 .orElseThrow(() -> new ApiException(ErrorCode.BUDGET_NOT_READY));
         requireReady(budget);
         validate(month, input);
-        var method = paymentMethods.resolve(owner, input.paymentMethodId(), false);
+        var method = paymentMethods.resolve(owner, input.paymentMethodId(), false, com.danielhw99.paymentmethod.api.PaymentMethodDirection.valueOf(input.direction().name()));
         var record = new MoneyMemo(budget, input.date(), input.time(),
                 input.title().strip(), input.amount(), input.direction().entityValue(), null);
         record.setPaymentMethod(method);
@@ -59,7 +59,7 @@ public class MemoService {
         MoneyMemo record = owned(owner, month, id, true);
         validate(month, input);
         validateCompletion(month, input.date(), record.getCompletedOn());
-        var method = paymentMethods.resolve(owner, input.paymentMethodId(), false);
+        var method = paymentMethods.resolve(owner, input.paymentMethodId(), false, com.danielhw99.paymentmethod.api.PaymentMethodDirection.valueOf(input.direction().name()));
         record.update(input.date(), input.time(), input.title().strip(), input.amount(), input.direction().entityValue());
         record.setPaymentMethod(method);
         return response(record);

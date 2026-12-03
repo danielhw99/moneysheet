@@ -40,6 +40,9 @@ public class User extends BaseEntity {
         for (String name : List.of("신용카드", "체크카드", "현금")) {
             paymentMethods.add(new PaymentMethod(this, name, name));
         }
+        for (String name : List.of("체크카드", "계좌이체", "현금")) {
+            paymentMethods.add(new PaymentMethod(this, name, name, com.danielhw99.paymentmethod.api.PaymentMethodDirection.INCOME));
+        }
         paymentMethodsInitialized = true;
     }
 

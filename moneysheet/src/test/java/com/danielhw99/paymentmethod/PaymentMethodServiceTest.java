@@ -50,12 +50,12 @@ class PaymentMethodServiceTest {
         assertThat(service.createOrReuse(7L, "\u00a0 My  Card \u2003").id().value()).isEqualTo(10L);
         var order = inOrder(users, methods);
         order.verify(users).findWithLockingById(7L);
-        order.verify(methods).findByUser_IdAndNameKey(7L, "my  card");
+        order.verify(methods).findByUser_IdAndDirectionAndNameKey(7L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "my  card");
     }
 
     @Test void duplicateCreateReusesExistingIdAndStoredName() {
         PaymentMethod existing = method(10L, "My Card", "my card");
-        when(methods.findByUser_IdAndNameKey(7L, "my card")).thenReturn(Optional.of(existing));
+        when(methods.findByUser_IdAndDirectionAndNameKey(7L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "my card")).thenReturn(Optional.of(existing));
         assertThat(service.createOrReuse(7L, " MY CARD ").name()).isEqualTo("My Card");
         verify(methods, never()).saveAndFlush(any());
     }
@@ -65,7 +65,7 @@ class PaymentMethodServiceTest {
         when(methods.findByIdAndUser_Id(10L, 7L)).thenReturn(Optional.of(current));
         assertThat(service.update(7L, 10L, " Card ").id().value()).isEqualTo(10L);
         assertThat(current.getNameKey()).isEqualTo("card");
-        when(methods.findByUser_IdAndNameKey(7L, "cash")).thenReturn(Optional.of(method(11L, "Cash", "cash")));
+        when(methods.findByUser_IdAndDirectionAndNameKey(7L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "cash")).thenReturn(Optional.of(method(11L, "Cash", "cash")));
         ApiException error = catchThrowableOfType(ApiException.class, () -> service.update(7L, 10L, "CASH"));
         assertThat(error.getErrorCode()).isEqualTo(ErrorCode.CONFLICT);
         assertThat(error.getFieldErrors()).singleElement().extracting("field").isEqualTo("name");
@@ -75,7 +75,7 @@ class PaymentMethodServiceTest {
     @Test void ownNameCanBeSavedAgainAndForeignOrMissingIdIsNotFound() {
         PaymentMethod current = method(10L, "Card", "card");
         when(methods.findByIdAndUser_Id(10L, 7L)).thenReturn(Optional.of(current));
-        when(methods.findByUser_IdAndNameKey(7L, "card")).thenReturn(Optional.of(current));
+        when(methods.findByUser_IdAndDirectionAndNameKey(7L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "card")).thenReturn(Optional.of(current));
         assertThat(service.update(7L, 10L, "CARD").name()).isEqualTo("CARD");
         assertThatThrownBy(() -> service.update(7L, 99L, "Other"))
                 .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND);
@@ -100,7 +100,7 @@ class PaymentMethodServiceTest {
     }
 
     @Test void listingDoesNotCreateDefaultsAndKeepsRepositoryOrder() {
-        when(methods.findByUser_IdOrderByNameAscIdAsc(7L)).thenReturn(List.of(method(10L, "A", "a"), method(11L, "B", "b")));
+        when(methods.findByUser_IdAndDirectionOrderByNameAscIdAsc(7L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE)).thenReturn(List.of(method(10L, "A", "a"), method(11L, "B", "b")));
         assertThat(service.list(7L)).extracting(value -> value.name()).containsExactly("A", "B");
         verifyNoInteractions(users);
         verify(methods, never()).saveAndFlush(any());
@@ -114,6 +114,32 @@ class PaymentMethodServiceTest {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 new AuthPrincipal(7L, "owner@example.com", "Owner", 1L), null, List.of()));
         assertThatThrownBy(() -> service.createOrReuse(7L, "Cash"))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.UNAUTHENTICATED);
+        verifyNoInteractions(methods);
+    }
+
+    @Test void deletionLocksOwnerThenDeletesOnlyOwnedMethodAndFlushes() {
+        PaymentMethod current = method(10L, "Cash", "cash");
+        when(methods.findByIdAndUser_Id(10L, 7L)).thenReturn(Optional.of(current));
+        service.delete(7L, 10L);
+        var order = inOrder(users, methods);
+        order.verify(users).findWithLockingById(7L);
+        order.verify(methods).findByIdAndUser_Id(10L, 7L);
+        order.verify(methods).delete(current);
+        order.verify(methods).flush();
+    }
+
+    @Test void deletionOfForeignMissingOrAlreadyDeletedMethodIsNotFound() {
+        assertThatThrownBy(() -> service.delete(7L, 99L))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.NOT_FOUND);
+        verify(methods, never()).delete(any());
+    }
+
+    @Test void deletionRejectsInvalidIdAndInactiveAccount() {
+        assertThatThrownBy(() -> service.delete(7L, 0L))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.VALIDATION);
+        when(users.findWithLockingById(7L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.delete(7L, 10L))
                 .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.UNAUTHENTICATED);
         verifyNoInteractions(methods);
     }

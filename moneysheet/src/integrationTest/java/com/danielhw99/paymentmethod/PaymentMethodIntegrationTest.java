@@ -65,7 +65,7 @@ class PaymentMethodIntegrationTest {
             } catch (java.sql.SQLException error) {
                 throw new IllegalStateException("Could not prepare isolated V14 fixtures", error);
             }
-            assertThat(migrations().migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(migrations().migrate().migrationsExecuted).isEqualTo(3);
             TestPropertyValues.of("spring.datasource.url=" + MYSQL.getJdbcUrl(),
                     "spring.datasource.username=" + MYSQL.getUsername(),
                     "spring.datasource.password=" + MYSQL.getPassword(),
@@ -85,8 +85,8 @@ class PaymentMethodIntegrationTest {
     @Test
     void migrationSeedsEachOwnerAndPreservesLegacyRecordsAndRenamedDefaults() {
         assertThat(methods.findByUser_IdOrderByNameAscIdAsc(1L)).extracting(PaymentMethod::getName)
-                .containsExactlyInAnyOrder("신용카드", "체크카드", "현금");
-        assertThat(methods.findByUser_IdOrderByNameAscIdAsc(2L)).hasSize(3);
+                .containsExactlyInAnyOrder("신용카드", "체크카드", "현금", "체크카드", "계좌이체", "현금");
+        assertThat(methods.findByUser_IdOrderByNameAscIdAsc(2L)).hasSize(6);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE payment_methods_initialized=TRUE", Integer.class))
                 .isGreaterThanOrEqualTo(2);
         for (String table : List.of("main_transactions", "money_memos", "fixed_payments")) {
@@ -95,7 +95,7 @@ class PaymentMethodIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT amount FROM main_transactions WHERE id=1", Long.class)).isEqualTo(11000);
         assertThat(jdbc.queryForObject("SELECT amount FROM money_memos WHERE id=1", Long.class)).isEqualTo(15000);
         assertThat(jdbc.queryForObject("SELECT amount FROM fixed_payments WHERE id=1", Long.class)).isEqualTo(100000);
-        Long creditId = methods.findByUser_IdAndNameKey(1L, "신용카드").orElseThrow().getId();
+        Long creditId = methods.findByUser_IdAndDirectionAndNameKey(1L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "신용카드").orElseThrow().getId();
         new TransactionTemplate(manager).executeWithoutResult(status -> {
             User user = users.findWithLockingById(1L).orElseThrow();
             methods.findById(creditId).orElseThrow().rename("현대 신용카드", "현대 신용카드");
@@ -103,9 +103,9 @@ class PaymentMethodIntegrationTest {
         });
         assertThat(migrations().migrate().migrationsExecuted).isZero();
         migrations().validate();
-        assertThat(methods.findByUser_IdAndNameKey(1L, "신용카드")).isEmpty();
-        assertThat(methods.findByUser_IdAndNameKey(1L, "현대 신용카드").orElseThrow().getId()).isEqualTo(creditId);
-        assertThat(methods.findByUser_IdOrderByNameAscIdAsc(1L)).hasSize(3);
+        assertThat(methods.findByUser_IdAndDirectionAndNameKey(1L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "신용카드")).isEmpty();
+        assertThat(methods.findByUser_IdAndDirectionAndNameKey(1L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "현대 신용카드").orElseThrow().getId()).isEqualTo(creditId);
+        assertThat(methods.findByUser_IdOrderByNameAscIdAsc(1L)).hasSize(6);
     }
 
     @Test
@@ -116,7 +116,7 @@ class PaymentMethodIntegrationTest {
             user.initializePaymentMethods();
             return users.saveAndFlush(user).getId();
         });
-        assertThat(methods.findByUser_IdOrderByNameAscIdAsc(id)).hasSize(3);
+        assertThat(methods.findByUser_IdOrderByNameAscIdAsc(id)).hasSize(6);
         assertThat(users.findById(id).orElseThrow().isPaymentMethodsInitialized()).isTrue();
         tx.executeWithoutResult(status -> {
             User user = user("rollback@example.com");
@@ -125,17 +125,17 @@ class PaymentMethodIntegrationTest {
             status.setRollbackOnly();
         });
         assertThat(users.findByEmailKey("rollback@example.com")).isEmpty();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment_methods WHERE user_id=?", Integer.class, id)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment_methods WHERE user_id=?", Integer.class, id)).isEqualTo(6);
         jdbc.update("DELETE FROM users WHERE id=?", id);
         assertThat(methods.findByUser_IdOrderByNameAscIdAsc(id)).isEmpty();
-        assertThat(methods.findByUser_IdOrderByNameAscIdAsc(2L)).hasSize(3);
+        assertThat(methods.findByUser_IdOrderByNameAscIdAsc(2L)).hasSize(6);
     }
 
     @Test
     void recordMappingsRoundTripAndDatabaseRejectsDuplicateAndInvalidReferences() {
-        Long methodId = methods.findByUser_IdAndNameKey(2L, "현금").orElseThrow().getId();
+        Long methodId = methods.findByUser_IdAndDirectionAndNameKey(2L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "현금").orElseThrow().getId();
         new TransactionTemplate(manager).executeWithoutResult(status -> {
-            PaymentMethod method = methods.findByUser_IdAndNameKey(1L, "현금").orElseThrow();
+            PaymentMethod method = methods.findByUser_IdAndDirectionAndNameKey(1L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "현금").orElseThrow();
             em.find(MainTransaction.class, 1L).setPaymentMethod(method);
             em.find(MoneyMemo.class, 1L).setPaymentMethod(method);
             em.find(FixedPayment.class, 1L).setPaymentMethod(method);
@@ -173,7 +173,7 @@ class PaymentMethodIntegrationTest {
                     .isEqualTo(second.get(30, java.util.concurrent.TimeUnit.SECONDS).id());
         }
         assertThat(service.list(userId)).hasSize(4);
-        assertThat(methods.findByUser_IdAndNameKey(userId, "my card")).isPresent();
+        assertThat(methods.findByUser_IdAndDirectionAndNameKey(userId, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "my card")).isPresent();
     }
 
     @Test
@@ -181,7 +181,7 @@ class PaymentMethodIntegrationTest {
         User owner = user("management@example.com");
         owner.initializePaymentMethods();
         Long userId = users.saveAndFlush(owner).getId();
-        Long creditId = methods.findByUser_IdAndNameKey(userId, "신용카드").orElseThrow().getId();
+        Long creditId = methods.findByUser_IdAndDirectionAndNameKey(userId, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "신용카드").orElseThrow().getId();
         assertThat(service.update(userId, creditId, " Personal Card ").id().value()).isEqualTo(creditId);
         assertThat(service.createOrReuse(userId, "PERSONAL CARD").id().value()).isEqualTo(creditId);
         assertThatThrownBy(() -> service.update(userId, creditId, "현금"))
@@ -233,8 +233,10 @@ class PaymentMethodIntegrationTest {
     @Test
     void strictTransactionAndPaymentWritesRequireOwnedSelectionForBothDirections() throws Exception {
         var fixture = recordFixture("required");
-        Long foreignId = methods.findByUser_IdAndNameKey(2L, "현금").orElseThrow().getId();
+        Long foreignId = methods.findByUser_IdAndDirectionAndNameKey(2L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "현금").orElseThrow().getId();
         for (String direction : List.of("expense", "income")) {
+            Long selectedMethod = methods.findByUser_IdAndDirectionAndNameKey(fixture.ownerId(),
+                    com.danielhw99.paymentmethod.api.PaymentMethodDirection.fromValue(direction), "현금").orElseThrow().getId();
             for (String selection : List.of("", ",\"paymentMethodId\":null")) {
                 mvc.perform(post(RECORDS + "/transactions").session(fixture.session()).with(csrf())
                         .contentType("application/json").content(transactionBody(direction, selection)))
@@ -242,8 +244,8 @@ class PaymentMethodIntegrationTest {
                         .andExpect(jsonPath("$.fieldErrors[0].field").value("paymentMethodId"));
             }
             mvc.perform(post(RECORDS + "/transactions").session(fixture.session()).with(csrf())
-                    .contentType("application/json").content(transactionBody(direction, selected(fixture.methodId()))))
-                    .andExpect(status().isCreated()).andExpect(jsonPath("$.paymentMethodId").value(fixture.methodId().toString()));
+                    .contentType("application/json").content(transactionBody(direction, selected(selectedMethod))))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.paymentMethodId").value(selectedMethod.toString()));
         }
         for (Long id : List.of(foreignId, Long.MAX_VALUE)) {
             mvc.perform(post(RECORDS + "/transactions").session(fixture.session()).with(csrf())
@@ -264,7 +266,7 @@ class PaymentMethodIntegrationTest {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.paymentMethodId").value(fixture.methodId().toString()));
         mvc.perform(get(RECORDS + "/transactions").session(fixture.session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rows.length()").value(2))
-                .andExpect(jsonPath("$.rows[0].paymentMethodId").value(fixture.methodId().toString()));
+                .andExpect(jsonPath("$.rows[0].paymentMethodId").isNotEmpty());
         mvc.perform(get(RECORDS + "/fixed-payments").session(fixture.session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rows[0].paymentMethodId").value(fixture.methodId().toString()));
     }
@@ -309,7 +311,7 @@ class PaymentMethodIntegrationTest {
     @Test
     void memoSelectionIsOptionalClearsOnOmissionAndCompletionPreservesIt() throws Exception {
         var fixture = recordFixture("memo-selection");
-        Long foreignId = methods.findByUser_IdAndNameKey(2L, "현금").orElseThrow().getId();
+        Long foreignId = methods.findByUser_IdAndDirectionAndNameKey(2L, com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "현금").orElseThrow().getId();
         mvc.perform(post(RECORDS + "/memos").session(fixture.session()).with(csrf())
                 .contentType("application/json").content(memoBody(selected(foreignId))))
                 .andExpect(status().isNotFound());
@@ -347,6 +349,77 @@ class PaymentMethodIntegrationTest {
         }
     }
 
+    @Test
+    void deletingUsedDefaultClearsOnlyReferencesAndKeepsRecordsAndBalances() throws Exception {
+        var fixture = recordFixture("method-delete-used");
+        var ids = seedLegacyRecords(fixture);
+        for (String table : List.of("main_transactions", "money_memos", "fixed_payments")) {
+            String kind = table.equals("main_transactions") ? "transactions"
+                    : table.equals("money_memos") ? "memos" : "fixed-payments";
+            jdbc.update("UPDATE " + table + " SET payment_method_id=? WHERE id=?", fixture.methodId(), ids.get(kind));
+        }
+        var before = summaries.daily(fixture.ownerId(), java.time.LocalDate.of(2026, 12, 2));
+        var monthlyBefore = summaries.monthly(fixture.ownerId(), java.time.YearMonth.of(2026, 12));
+        var snapshots = new java.util.HashMap<String, java.util.Map<String, Object>>();
+        var tables = java.util.Map.of("transactions", "main_transactions", "memos", "money_memos", "fixed-payments", "fixed_payments");
+        tables.forEach((kind, table) -> snapshots.put(kind, jdbc.queryForMap(
+                "SELECT id, title, amount, occurred_on, occurred_time, created_at, updated_at FROM " + table + " WHERE id=?", ids.get(kind))));
+        mvc.perform(delete("/api/v1/payment-methods/" + fixture.methodId()).session(fixture.session()).with(csrf()))
+                .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"));
+        assertThat(methods.findById(fixture.methodId())).isEmpty();
+        for (var entry : tables.entrySet()) {
+            assertThat(jdbc.queryForMap("SELECT id, title, amount, occurred_on, occurred_time, created_at, updated_at FROM "
+                    + entry.getValue() + " WHERE id=?", ids.get(entry.getKey()))).isEqualTo(snapshots.get(entry.getKey()));
+            assertThat(jdbc.queryForObject("SELECT payment_method_id FROM " + entry.getValue() + " WHERE id=?", Long.class, ids.get(entry.getKey())))
+                    .isNull();
+            mvc.perform(get(RECORDS + "/" + entry.getKey() + "/" + ids.get(entry.getKey())).session(fixture.session()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.paymentMethodId").value(org.hamcrest.Matchers.nullValue()));
+        }
+        var after = summaries.daily(fixture.ownerId(), java.time.LocalDate.of(2026, 12, 2));
+        assertThat(after.mainBalance()).isEqualTo(before.mainBalance());
+        assertThat(after.freeBalance()).isEqualTo(before.freeBalance());
+        assertThat(summaries.monthly(fixture.ownerId(), java.time.YearMonth.of(2026, 12))).isEqualTo(monthlyBefore);
+        for (String selection : List.of("", ",\"paymentMethodId\":null")) {
+            mvc.perform(put(RECORDS + "/transactions/" + ids.get("transactions")).session(fixture.session()).with(csrf())
+                    .contentType("application/json").content(transactionBody("expense", selection)))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("paymentMethodId"));
+            mvc.perform(put(RECORDS + "/fixed-payments/" + ids.get("fixed-payments")).session(fixture.session()).with(csrf())
+                    .contentType("application/json").content(paymentBody(fixture.itemId(), selection)))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[0].field").value("paymentMethodId"));
+        }
+        mvc.perform(put(RECORDS + "/memos/" + ids.get("memos")).session(fixture.session()).with(csrf())
+                .contentType("application/json").content(memoBody("")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paymentMethodId").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(delete("/api/v1/payment-methods/" + fixture.methodId()).session(fixture.session()).with(csrf()))
+                .andExpect(status().isNotFound());
+        for (var method : service.list(fixture.ownerId())) service.delete(fixture.ownerId(), method.id().value());
+        mvc.perform(get("/api/v1/payment-methods").param("direction", "expense").session(fixture.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        assertThat(service.list(fixture.ownerId())).isEmpty();
+        assertThat(users.findById(fixture.ownerId()).orElseThrow().isPaymentMethodsInitialized()).isTrue();
+        assertThat(jdbc.queryForList("SELECT DELETE_RULE FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND CONSTRAINT_NAME IN ('fk_transactions_payment_method_set_null','fk_memos_payment_method_set_null','fk_payments_payment_method_set_null')", String.class))
+                .containsExactlyInAnyOrder("SET NULL", "SET NULL", "SET NULL");
+        assertThat(jdbc.queryForList("SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND INDEX_NAME IN ('ix_transactions_payment_method','ix_memos_payment_method','ix_payments_payment_method')", String.class))
+                .containsExactlyInAnyOrder("ix_transactions_payment_method", "ix_memos_payment_method", "ix_payments_payment_method");
+    }
+
+    @Test
+    void deletingUnusedCustomMethodRejectsForeignMissingAndRepeatedIds() throws Exception {
+        var fixture = recordFixture("method-delete-unused");
+        Long id = service.createOrReuse(fixture.ownerId(), "Custom removable").id().value();
+        assertThatThrownBy(() -> service.delete(2L, id))
+                .isInstanceOf(com.danielhw99.common.error.ApiException.class)
+                .extracting("errorCode").isEqualTo(com.danielhw99.common.error.ErrorCode.NOT_FOUND);
+        assertThat(methods.findById(id)).isPresent();
+        mvc.perform(delete("/api/v1/payment-methods/" + Long.MAX_VALUE).session(fixture.session()).with(csrf()))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete("/api/v1/payment-methods/" + id).session(fixture.session()).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete("/api/v1/payment-methods/" + id).session(fixture.session()).with(csrf()))
+                .andExpect(status().isNotFound());
+        assertThat(service.list(fixture.ownerId())).hasSize(3);
+    }
+
     private record RecordFixture(Long ownerId, Long budgetId, Long itemId, Long methodId,
             org.springframework.mock.web.MockHttpSession session) {}
 
@@ -358,7 +431,7 @@ class PaymentMethodIntegrationTest {
         Long budget = jdbc.queryForObject("SELECT id FROM monthly_budgets WHERE user_id=?", Long.class, owner.getId());
         jdbc.update("INSERT INTO fixed_budget_items(monthly_budget_id,name,amount,created_at,updated_at) VALUES(?,'Rent',100000,NOW(6),NOW(6))", budget);
         Long item = jdbc.queryForObject("SELECT id FROM fixed_budget_items WHERE monthly_budget_id=?", Long.class, budget);
-        Long method = methods.findByUser_IdAndNameKey(owner.getId(), "현금").orElseThrow().getId();
+        Long method = methods.findByUser_IdAndDirectionAndNameKey(owner.getId(), com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE, "현금").orElseThrow().getId();
         var context = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
         context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
                 com.danielhw99.auth.security.AuthPrincipal.from(owner), null, List.of()));
