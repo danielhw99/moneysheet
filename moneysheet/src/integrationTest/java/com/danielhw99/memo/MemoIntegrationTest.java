@@ -93,7 +93,7 @@ class MemoIntegrationTest {
         budgets.saveAndFlush(new MonthlyBudget(user,selected.atDay(1),BudgetSetupStatus.READY,11000L,15000L,10000L));
     }
     private MemoInput input(int day,long amount,MemoDirectionValue direction) {
-        return new MemoInput(month.atDay(day),LocalTime.NOON,"정산",amount,direction);
+        return new MemoInput(month.atDay(day),LocalTime.NOON,"정산",amount,direction, null);
     }
     private void code(ErrorCode expected,Runnable call) {
         assertThatThrownBy(call::run).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(expected);
@@ -129,7 +129,7 @@ class MemoIntegrationTest {
         var second=service.create(owner.getId(),month,input(2,200,MemoDirectionValue.EXPENSE));
         var third=service.create(owner.getId(),month,input(2,500,MemoDirectionValue.INCOME));
         ready(owner,month.minusMonths(1));
-        service.create(owner.getId(),month.minusMonths(1),new MemoInput(month.minusMonths(1).atEndOfMonth(),LocalTime.NOON,"지난 월",9000L,MemoDirectionValue.EXPENSE));
+        service.create(owner.getId(),month.minusMonths(1),new MemoInput(month.minusMonths(1).atEndOfMonth(),LocalTime.NOON,"지난 월",9000L,MemoDirectionValue.EXPENSE, null));
         User outsider=user();ready(outsider);service.create(outsider.getId(),month,input(2,9000,MemoDirectionValue.EXPENSE));
         var page1=reads.list(owner.getId(),month,month.atDay(3),MemoStatus.PENDING,null,1);
         var page2=reads.list(owner.getId(),month,month.atDay(3),MemoStatus.PENDING,page1.nextCursor(),1);

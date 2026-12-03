@@ -521,3 +521,38 @@ POST /api/v1/auth/session은 본문 없이 MS_REMEMBER 쿠키·CSRF로 호출합
 검증: Windows `test compileIntegrationTestJava bootJar`, Ubuntu 격리 MySQL `AuthIntegrationTest`, `AccountIntegrationTest`, `SignupConsentMigrationTest`. 시험용 DB만 사용하며 실제 DB에 접속하거나 변경하지 않습니다.
 
 2026-12-01 검증 결과: Windows 단위 테스트 269건, 통합 테스트 컴파일, bootJar 성공. Ubuntu 격리 MySQL 통합 30건 중 29건 통과 후 기존 마이그레이션 이력 기대값(V13 → V14)을 보완했고, 실패한 1건만 재실행하여 통과했습니다. V13 기존 동의값/시각 보존, V14 재적용 방지, 신규 확인 기록 저장 및 가입 트랜잭션 롤백을 검증했습니다. 실서버 FE–BE 연동 및 V14 실제 DB 적용은 미수행입니다.
+
+
+## 결제수단 데이터 기반 — BE #64 1차
+
+- V15는 계정별 결제수단과 내역·메모·고정비 지급의 nullable 참조를 추가합니다. 기존 기록의 금액·날짜·결제수단 미지정 상태를 보존합니다.
+- 기존 사용자는 V15에서 신용카드·체크카드·현금을 한 번 생성합니다. 신규 가입은 사용자와 기본 목록을 같은 트랜잭션에서 저장합니다.
+- 초기화 상태를 저장하므로 기본 항목의 이름을 변경한 뒤 원래 이름이 다시 생성되지 않습니다. 사용자 삭제 시 해당 결제수단도 DB FK CASCADE로 정리됩니다.
+- 결제수단 관리 API와 기록 요청 필수 검증은 후속 커밋에서 구현합니다. 이 단계의 기존 기록 API·계산식은 유지됩니다.
+- V15 적용부터 새 BE 전환까지는 가입 요청을 잠시 중지합니다. 구 BE는 기본 목록을 생성하지 않으므로 이 구간에 가입한 사용자의 누락을 방지하기 위한 절차입니다.
+- 최신 앱의 JPA 매핑에는 V15가 필요합니다. 개발·운영 DB 적용은 백업과 승인 후 전용 migration 명령으로 수행합니다.
+- 빠른 테스트는 `test`, 격리 MySQL 검증은 `integrationTest --tests '*PaymentMethodIntegrationTest' --tests '*SignupConsentMigrationTest'`로 실행합니다.
+
+
+## 결제수단 관리 API — BE #64 2차
+
+- `GET /api/v1/payment-methods?direction=expense`는 해당 방향의 본인 목록을 `{items: [{id, name, direction}]}`로 반환합니다. `direction`은 필수이며 `expense`(지출) 또는 `income`(입금)을 지정합니다. 이름·ID 오름차순이며 응답 ID는 문자열입니다.
+- `POST /api/v1/payment-methods`는 `{name: "현금", direction: "expense"}`으로 생성하거나 동일 방향·정규화 이름의 기존 항목을 재사용하고 200을 반환합니다. 본문의 `direction`은 필수이며 `expense` 또는 `income`을 지정합니다.
+- `PATCH /api/v1/payment-methods/{id}`는 기본 항목을 포함한 이름을 수정하고 ID를 유지합니다. 다른 항목과 중복이면 409 CONFLICT/name, 타인·미존재 ID는 404입니다.
+- 이름은 Unicode 앞뒤 공백 제거 후 1~100자이며 내부 공백을 유지합니다. 대소문자 무시 비교 키도 100자를 넘을 수 없습니다.
+- 생성·수정은 사용자 행 잠금으로 직렬화합니다. 세션 인증·쓰기 CSRF·no-store 응답과 기존 ApiError 규격을 적용합니다.
+- local Swagger UI의 `payment-methods` 그룹에서 확인할 수 있습니다. 기록 요청의 결제수단 필수 검증은 3차 작업입니다.
+
+
+## 기록 결제수단 연결·필수 검증 — BE #64 3차
+
+- 내역(지출·일반 입금)과 고정비 지급의 POST/PUT에는 `paymentMethodId`가 필수입니다. 누락·NULL은 400 VALIDATION과 paymentMethodId 필드 오류입니다.
+- 메모는 선택 입력입니다. 전체 수정에서 생략하거나 NULL로 보내면 선택이 해제됩니다. 완료·완료 취소는 저장된 결제수단을 유지합니다.
+- 전달된 ID가 없거나 타인 소유이면 404입니다. 기록 쓰기의 기존 사용자 행 잠금 안에서 소유권을 검증합니다.
+- 단건·목록·Daily 요약의 기록에 paymentMethodId를 반환합니다. 기존 미지정 기록은 NULL로 조회·삭제할 수 있으며 내역·지급을 수정 저장할 때는 선택이 필요합니다.
+- 결제수단 참조를 바꾸어도 금액 계산식은 유지됩니다. 기본 목록 이름 수정은 ID를 유지하므로 기존 연결에도 반영됩니다.
+- FE 구현 완료 및 요청 필드 확인에 따라 기본 필수 검증은 활성화입니다. `PAYMENT_METHODS_REQUIRED=true`가 기본이며, local Swagger도 실행 설정에 맞춰 필수 여부를 표시합니다.
+- 구 FE 전환이 필요한 경우에만 BE 프로세스 환경에 `PAYMENT_METHODS_REQUIRED=false`를 명시합니다. 이는 내역·지급의 누락/NULL만 허용하고 제공된 ID의 소유권 검증은 유지합니다. 컨테이너 사용 시 해당 환경변수를 컨테이너에도 전달해야 합니다. 새 FE 배포 후 true로 재시작하고 미선택 400을 확인합니다.
+- 구 FE로 롤백할 때는 먼저 호환 모드를 준비합니다. DB 컬럼·기존 연결을 삭제하거나 적용한 V15를 수정하지 않습니다. 실제 DB 적용과 운영 재시작은 별도 승인 절차입니다.
+- 이전 버전에서 저장한 Idempotency-Key 재시도는 paymentMethodId가 미지정일 때 기존 요청 해시와 일치하도록 유지합니다. 저장된 요청의 재시도는 기존 리소스를 조회하며, 선택을 바꾼 같은 키의 재사용은 409입니다. 새 기록 생성과 전체 수정에는 현재 필수 규칙이 적용됩니다.
+- 기존 통합 시나리오의 결제수단 없는 fixture는 명시적 호환 모드에서 유지합니다. PaymentMethodIntegrationTest는 필수 모드에서 생성·수정·소유권·미지정 기록·메모 완료/해제·Daily 요약과 계산 결과 보존을 검증합니다.

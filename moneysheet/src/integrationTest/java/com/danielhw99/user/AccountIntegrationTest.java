@@ -29,7 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.mysql.MySQLContainer;
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","server.servlet.session.cookie.secure=false"})
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","server.servlet.session.cookie.secure=false"})
 @AutoConfigureMockMvc
 @org.springframework.context.annotation.Import(com.danielhw99.auth.VerificationTestSupport.class)
 @ContextConfiguration(initializers=AccountIntegrationTest.Database.class)
@@ -102,7 +102,7 @@ class AccountIntegrationTest {
   long id=account();seed(id);var queued=new CountDownLatch(1);
   try(var executor=Executors.newSingleThreadExecutor()){
    final Future<?>[] task=new Future<?>[1];
-   new TransactionTemplate(tm).executeWithoutResult(status->{users.findWithLockingById(id).orElseThrow();task[0]=executor.submit(()->{queued.countDown();return transactions.create(id,YearMonth.of(2026,11),new TransactionInput(LocalDate.of(2026,11,1),LocalTime.NOON,"Late",100L,TransactionDirectionValue.EXPENSE,null));});awaitUserLockWait(id);accounts.deleteAccount(id,PASSWORD);});
+   new TransactionTemplate(tm).executeWithoutResult(status->{users.findWithLockingById(id).orElseThrow();task[0]=executor.submit(()->{queued.countDown();return transactions.create(id,YearMonth.of(2026,11),new TransactionInput(LocalDate.of(2026,11,1),LocalTime.NOON,"Late",100L,TransactionDirectionValue.EXPENSE,null, null));});awaitUserLockWait(id);accounts.deleteAccount(id,PASSWORD);});
    assertThatThrownBy(()->task[0].get(20,TimeUnit.SECONDS)).hasCauseInstanceOf(ApiException.class);assertThat(users.findById(id)).isEmpty();
   }
  }
@@ -112,7 +112,7 @@ class AccountIntegrationTest {
    final Future<?>[] task=new Future<?>[1];
    new TransactionTemplate(tm).executeWithoutResult(status->{users.findWithLockingById(id).orElseThrow();task[0]=executor.submit(()->{
     var context=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(new com.danielhw99.auth.security.AuthPrincipal(id,"old@example.com","Old",0),null,List.of()));org.springframework.security.core.context.SecurityContextHolder.setContext(context);
-    try{queued.countDown();return transactions.create(id,YearMonth.of(2026,11),new TransactionInput(LocalDate.of(2026,11,1),LocalTime.NOON,"Late",100L,TransactionDirectionValue.EXPENSE,null));}finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+    try{queued.countDown();return transactions.create(id,YearMonth.of(2026,11),new TransactionInput(LocalDate.of(2026,11,1),LocalTime.NOON,"Late",100L,TransactionDirectionValue.EXPENSE,null, null));}finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
    });awaitUserLockWait(id);accounts.changePassword(id,PASSWORD,"different passphrase");});
    assertThatThrownBy(()->task[0].get(20,TimeUnit.SECONDS)).hasCauseInstanceOf(ApiException.class);
    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM main_transactions WHERE monthly_budget_id=?",Long.class,budget)).isEqualTo(1);

@@ -64,7 +64,7 @@ class TransactionMvcTest {
     private final String path = "/api/v1/months/2026-11/transactions";
     private final String valid = "{\"date\":\"2026-11-01\",\"time\":\"12:30\",\"title\":\"점심\",\"amount\":9000,\"direction\":\"expense\",\"categoryId\":null}";
     private TransactionResponse response() {
-        return new TransactionResponse(new ApiId(91L),java.time.LocalDate.of(2026,11,1),java.time.LocalTime.of(12,30),"점심",9000L,TransactionDirectionValue.EXPENSE,null);
+        return new TransactionResponse(new ApiId(91L),java.time.LocalDate.of(2026,11,1),java.time.LocalTime.of(12,30),"점심",9000L,TransactionDirectionValue.EXPENSE,null, null);
     }
     @Test void createAndGetReturnDirectDtoAndNoStore() throws Exception {
         when(service.create(org.mockito.ArgumentMatchers.eq(7L),any(),any())).thenReturn(response());

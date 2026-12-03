@@ -3,6 +3,7 @@ package com.danielhw99.memo.service;
 import com.danielhw99.user.repository.UserRepository;
 
 import com.danielhw99.auth.security.ActiveAccount;
+import com.danielhw99.paymentmethod.service.PaymentMethodSelection;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -25,7 +26,9 @@ public class MemoService {
     private final MoneyMemoRepository records;
     private final MonthlyBudgetRepository budgets;
     private final UserRepository users;
-    public MemoService(MoneyMemoRepository records, MonthlyBudgetRepository budgets, UserRepository users) {
+    private final PaymentMethodSelection paymentMethods;
+    public MemoService(MoneyMemoRepository records, MonthlyBudgetRepository budgets, UserRepository users, PaymentMethodSelection paymentMethods) {
+        this.paymentMethods = paymentMethods;
         this.users=users;
         this.records = records;
         this.budgets = budgets;
@@ -38,8 +41,11 @@ public class MemoService {
                 .orElseThrow(() -> new ApiException(ErrorCode.BUDGET_NOT_READY));
         requireReady(budget);
         validate(month, input);
-        return response(records.saveAndFlush(new MoneyMemo(budget, input.date(), input.time(),
-                input.title().strip(), input.amount(), input.direction().entityValue(), null)));
+        var method = paymentMethods.resolve(owner, input.paymentMethodId(), false, com.danielhw99.paymentmethod.api.PaymentMethodDirection.valueOf(input.direction().name()));
+        var record = new MoneyMemo(budget, input.date(), input.time(),
+                input.title().strip(), input.amount(), input.direction().entityValue(), null);
+        record.setPaymentMethod(method);
+        return response(records.saveAndFlush(record));
     }
 
     @Transactional(readOnly = true)
@@ -53,7 +59,9 @@ public class MemoService {
         MoneyMemo record = owned(owner, month, id, true);
         validate(month, input);
         validateCompletion(month, input.date(), record.getCompletedOn());
+        var method = paymentMethods.resolve(owner, input.paymentMethodId(), false, com.danielhw99.paymentmethod.api.PaymentMethodDirection.valueOf(input.direction().name()));
         record.update(input.date(), input.time(), input.title().strip(), input.amount(), input.direction().entityValue());
+        record.setPaymentMethod(method);
         return response(record);
     }
 
@@ -115,6 +123,7 @@ public class MemoService {
 
     public static MemoResponse response(MoneyMemo record) {
         return new MemoResponse(new ApiId(record.getId()), record.getOccurredOn(), record.getOccurredTime(),
-                record.getTitle(), record.getAmount(), MemoDirectionValue.fromEntity(record.getDirection()), record.getCompletedOn());
+                record.getTitle(), record.getAmount(), MemoDirectionValue.fromEntity(record.getDirection()), record.getCompletedOn(),
+                record.getPaymentMethod() == null ? null : new ApiId(record.getPaymentMethod().getId()));
     }
 }

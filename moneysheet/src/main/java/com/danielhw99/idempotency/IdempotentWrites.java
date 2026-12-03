@@ -67,6 +67,8 @@ public class IdempotentWrites {
         var canonical=new TreeMap<String,JsonNode>();
         for(String name:tree.propertyNames()) {
             JsonNode value=tree.get(name);
+            // Preserve hashes of receipts created before paymentMethodId existed.
+            if (name.equals("paymentMethodId") && value.isNull()) continue;
             if((name.equals("title") || name.equals("name")) && value.isString())
                 value=StringNode.valueOf(value.asString().strip());
             canonical.put(name,value);

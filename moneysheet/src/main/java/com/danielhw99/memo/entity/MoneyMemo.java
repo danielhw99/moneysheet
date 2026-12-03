@@ -5,6 +5,7 @@ import java.time.LocalTime;
 
 import com.danielhw99.budget.entity.MonthlyBudget;
 import com.danielhw99.common.persistence.BaseEntity;
+import com.danielhw99.paymentmethod.entity.PaymentMethod;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -25,6 +26,13 @@ public class MoneyMemo extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "monthly_budget_id", nullable = false)
     private MonthlyBudget monthlyBudget;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "payment_method_id")
+    private PaymentMethod paymentMethod;
+
+    public PaymentMethod getPaymentMethod() { return paymentMethod; }
+    public void setPaymentMethod(PaymentMethod paymentMethod) { this.paymentMethod = paymentMethod; }
 
     @Column(name = "occurred_on", nullable = false)
     private LocalDate occurredOn;

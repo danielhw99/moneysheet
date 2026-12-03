@@ -64,7 +64,7 @@ class MemoMvcTest {
     private final String path = "/api/v1/months/2026-11/memos";
     private final String valid = "{\"date\":\"2026-11-01\",\"time\":\"12:30\",\"title\":\"점심\",\"amount\":9000,\"direction\":\"expense\"}";
     private MemoResponse response() {
-        return new MemoResponse(new ApiId(91L),java.time.LocalDate.of(2026,11,1),java.time.LocalTime.of(12,30),"점심",9000L,MemoDirectionValue.EXPENSE,null);
+        return new MemoResponse(new ApiId(91L),java.time.LocalDate.of(2026,11,1),java.time.LocalTime.of(12,30),"점심",9000L,MemoDirectionValue.EXPENSE,null, null);
     }
     @Test void createAndGetReturnDirectDtoAndNoStore() throws Exception {
         when(service.create(org.mockito.ArgumentMatchers.eq(7L),any(),any())).thenReturn(response());
@@ -100,7 +100,7 @@ class MemoMvcTest {
         mvc.perform(get(path).session(session(7L)).param("date","2026-11-03").param("limit","101")).andExpect(status().isBadRequest());
     }
     @Test void completionAndCancellationReturnDtoWith200AndRequireCsrf() throws Exception {
-        var done=new MemoResponse(new ApiId(91L),java.time.LocalDate.of(2026,11,1),java.time.LocalTime.NOON,"정산",1L,MemoDirectionValue.EXPENSE,java.time.LocalDate.of(2026,11,4));
+        var done=new MemoResponse(new ApiId(91L),java.time.LocalDate.of(2026,11,1),java.time.LocalTime.NOON,"정산",1L,MemoDirectionValue.EXPENSE,java.time.LocalDate.of(2026,11,4), null);
         when(service.complete(7L,java.time.YearMonth.of(2026,11),91L,java.time.LocalDate.of(2026,11,4))).thenReturn(done);
         when(service.cancelCompletion(7L,java.time.YearMonth.of(2026,11),91L)).thenReturn(response());
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path+"/91/completion").session(session(7L)).with(SecurityMockMvcRequestPostProcessors.csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"completedOn\":\"2026-11-04\"}"))

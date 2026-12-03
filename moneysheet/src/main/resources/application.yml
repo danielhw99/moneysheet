@@ -60,3 +60,8 @@ server:
         path: /
 
 logging.level.org.springframework.security: INFO
+
+# FE payment-method support is ready. Disable only for a deliberate legacy transition.
+moneysheet:
+  payment-methods:
+    required: ${PAYMENT_METHODS_REQUIRED:true}

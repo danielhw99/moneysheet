@@ -51,6 +51,12 @@ public class OpenApiConfiguration {
     }
 
     @Bean
+    public GroupedOpenApi paymentMethodDocumentation() {
+        return GroupedOpenApi.builder().group("payment-methods").pathsToMatch(
+                "/api/v1/payment-methods", "/api/v1/payment-methods/**").build();
+    }
+
+    @Bean
     public GroupedOpenApi budgetDocumentation() {
         return GroupedOpenApi.builder().group("budgets").pathsToMatch(
                 "/api/v1/months/*/budget", "/api/v1/months/*/budget-preparation",
@@ -89,6 +95,26 @@ public class OpenApiConfiguration {
     @Bean
     public GroupedOpenApi balanceCheckDocumentation() {
         return GroupedOpenApi.builder().group("balance-checks").pathsToMatch("/api/v1/daily-balance-checks/**").build();
+    }
+
+    @Bean
+    public GlobalOpenApiCustomizer paymentMethodInputSchemas(
+            @org.springframework.beans.factory.annotation.Value("${moneysheet.payment-methods.required:true}") boolean required) {
+        return openApi -> {
+            if (openApi.getComponents() == null || openApi.getComponents().getSchemas() == null) return;
+            for (String name : java.util.List.of("TransactionInput", "PaymentInput", "MonthlyCashFlowInput")) {
+                var schema = openApi.getComponents().getSchemas().get(name);
+                if (schema == null || schema.getProperties() == null) continue;
+                var property = (io.swagger.v3.oas.models.media.Schema<?>) schema.getProperties().get("paymentMethodId");
+                if (property == null) continue;
+                property.setNullable(!required);
+                var fields = new java.util.ArrayList<String>();
+                if (schema.getRequired() != null) fields.addAll(schema.getRequired());
+                fields.remove("paymentMethodId");
+                if (required) fields.add("paymentMethodId");
+                schema.setRequired(fields);
+            }
+        };
     }
 
     @Bean

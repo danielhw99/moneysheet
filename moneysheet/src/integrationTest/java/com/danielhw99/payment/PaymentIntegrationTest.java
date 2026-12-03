@@ -56,7 +56,7 @@ import org.testcontainers.mysql.MySQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties={"spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","spring.profiles.active=local"})
+        properties={"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","spring.profiles.active=local"})
 @AutoConfigureMockMvc
 @ContextConfiguration(initializers=PaymentIntegrationTest.Database.class)
 class PaymentIntegrationTest {
@@ -100,7 +100,7 @@ class PaymentIntegrationTest {
         String key=UUID.randomUUID().toString();var category=categories.saveAndFlush(new Category(user,CategoryScope.FIXED_BUDGET,CategoryDirection.NONE,key,key));
         return items.saveAndFlush(new FixedBudgetItem(budget,category,name,amount));
     }
-    PaymentInput input(YearMonth selected,int day,long amount,Long item) { return new PaymentInput(selected.atDay(day),LocalTime.NOON,"지급",amount,new ApiId(item)); }
+    PaymentInput input(YearMonth selected,int day,long amount,Long item) { return new PaymentInput(selected.atDay(day),LocalTime.NOON,"지급",amount,new ApiId(item), null); }
     PaymentInput input(int day,long amount,Long item) { return input(month,day,amount,item); }
     BudgetDtos.ItemSummary summary(User owner,Long id) { return budgetService.get(owner.getId(),month).items().stream().filter(row->row.id().value()==id.longValue()).findFirst().orElseThrow(); }
     void code(ErrorCode expected,Runnable call) { assertThatThrownBy(call::run).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(expected); }

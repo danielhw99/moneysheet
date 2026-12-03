@@ -27,9 +27,9 @@ class PaymentServiceTest {
  final FixedBudgetItemRepository items=mock(FixedBudgetItemRepository.class);
  final MonthlyBudgetRepository budgets=mock(MonthlyBudgetRepository.class);
  final UserRepository users=mock(UserRepository.class);
- final PaymentService service=new PaymentService(records,items,budgets,users);
+ final PaymentService service=new PaymentService(records,items,budgets,users, mock(com.danielhw99.paymentmethod.service.PaymentMethodSelection.class));
  final YearMonth month=YearMonth.of(2026,11);
- PaymentInput input(long amount,long item) { return new PaymentInput(month.atDay(2),LocalTime.NOON,"  지급  ",amount,new ApiId(item)); }
+ PaymentInput input(long amount,long item) { return new PaymentInput(month.atDay(2),LocalTime.NOON,"  지급  ",amount,new ApiId(item), null); }
  FixedBudgetItem ready() {
   User user=mock(User.class);when(user.getId()).thenReturn(1L);when(users.findWithLockingById(1L)).thenReturn(Optional.of(user));
   var budget=new MonthlyBudget(user,month.atDay(1),BudgetSetupStatus.READY,1L,1L,1L);ReflectionTestUtils.setField(budget,"id",10L);
@@ -61,7 +61,7 @@ class PaymentServiceTest {
  }
  @Test void invalidInputAndUnreadyBudgetCannotCreate() {
   ready();for(long amount:new long[]{0,-1,10000000000L})code(ErrorCode.VALIDATION,()->service.create(1L,month,input(amount,51)));
-  for(PaymentInput value:List.of(new PaymentInput(month.plusMonths(1).atDay(1),LocalTime.NOON,"x",1L,new ApiId(51L)),new PaymentInput(month.atDay(1),LocalTime.of(1,2,3),"x",1L,new ApiId(51L)),new PaymentInput(month.atDay(1),LocalTime.NOON," ",1L,new ApiId(51L)),new PaymentInput(month.atDay(1),LocalTime.NOON,"x",1L,null)))code(ErrorCode.VALIDATION,()->service.create(1L,month,value));
+  for(PaymentInput value:List.of(new PaymentInput(month.plusMonths(1).atDay(1),LocalTime.NOON,"x",1L,new ApiId(51L), null),new PaymentInput(month.atDay(1),LocalTime.of(1,2,3),"x",1L,new ApiId(51L), null),new PaymentInput(month.atDay(1),LocalTime.NOON," ",1L,new ApiId(51L), null),new PaymentInput(month.atDay(1),LocalTime.NOON,"x",1L,null, null)))code(ErrorCode.VALIDATION,()->service.create(1L,month,value));
   when(budgets.findByUser_IdAndMonthStart(1L,month.atDay(1))).thenReturn(Optional.empty());code(ErrorCode.BUDGET_NOT_READY,()->service.create(1L,month,input(1,51)));verify(records,never()).saveAndFlush(any());
  }
  @Test void ownershipAndManagementMonthProtectReadsAndWrites() {

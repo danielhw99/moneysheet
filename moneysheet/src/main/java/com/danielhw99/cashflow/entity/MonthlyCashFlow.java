@@ -43,6 +43,12 @@ public class MonthlyCashFlow extends BaseEntity {
     @Column(name = "kind", nullable = false, length = 20)
     private CashFlowKind kind;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "payment_method_id")
+    private com.danielhw99.paymentmethod.entity.PaymentMethod paymentMethod;
+    public com.danielhw99.paymentmethod.entity.PaymentMethod getPaymentMethod() { return paymentMethod; }
+    public void setPaymentMethod(com.danielhw99.paymentmethod.entity.PaymentMethod value) { paymentMethod = value; }
+
     protected MonthlyCashFlow() {
     }
 

@@ -3,6 +3,7 @@ package com.danielhw99.transaction.service;
 import com.danielhw99.user.repository.UserRepository;
 
 import com.danielhw99.auth.security.ActiveAccount;
+import com.danielhw99.paymentmethod.service.PaymentMethodSelection;
 
 import java.time.YearMonth;
 import com.danielhw99.transaction.api.TransactionInput;
@@ -27,8 +28,10 @@ public class TransactionService {
     private final MainTransactionRepository records;
     private final MonthlyBudgetRepository budgets;
     private final UserRepository users;
+    private final PaymentMethodSelection paymentMethods;
     private final CategoryRepository categories;
-    public TransactionService(MainTransactionRepository records, MonthlyBudgetRepository budgets, CategoryRepository categories, UserRepository users) {
+    public TransactionService(MainTransactionRepository records, MonthlyBudgetRepository budgets, CategoryRepository categories, UserRepository users, PaymentMethodSelection paymentMethods) {
+        this.paymentMethods = paymentMethods;
         this.users=users;
         this.records = records; this.budgets = budgets; this.categories = categories;
     }
@@ -37,8 +40,11 @@ public class TransactionService {
         lockOwner(owner);
         MonthlyBudget budget = readyBudget(owner, month);
         validate(month, input);
-        return response(records.saveAndFlush(new MainTransaction(budget, input.date(), input.time(),
-                input.title().strip(), input.amount(), input.direction().entityValue(), category(owner, input))));
+        var method = paymentMethods.resolve(owner, input.paymentMethodId(), true, com.danielhw99.paymentmethod.api.PaymentMethodDirection.valueOf(input.direction().name()));
+        var record = new MainTransaction(budget, input.date(), input.time(),
+                input.title().strip(), input.amount(), input.direction().entityValue(), category(owner, input));
+        record.setPaymentMethod(method);
+        return response(records.saveAndFlush(record));
     }
     @Transactional(readOnly = true)
     public TransactionResponse get(Long owner, YearMonth month, Long id) { return response(owned(owner, month, id)); }
@@ -47,8 +53,10 @@ public class TransactionService {
         lockOwner(owner);
         MainTransaction record = owned(owner, month, id);
         validate(month, input);
+        var method = paymentMethods.resolve(owner, input.paymentMethodId(), true, com.danielhw99.paymentmethod.api.PaymentMethodDirection.valueOf(input.direction().name()));
         record.update(input.date(), input.time(), input.title().strip(), input.amount(),
                 input.direction().entityValue(), category(owner, input));
+        record.setPaymentMethod(method);
         return response(record);
     }
     @Transactional
@@ -96,6 +104,7 @@ public class TransactionService {
     public static TransactionResponse response(MainTransaction record) {
         return new TransactionResponse(new ApiId(record.getId()), record.getOccurredOn(), record.getOccurredTime(),
                 record.getTitle(), record.getAmount(), TransactionDirectionValue.fromEntity(record.getDirection()),
-                record.getCategory() == null ? null : new ApiId(record.getCategory().getId()));
+                record.getCategory() == null ? null : new ApiId(record.getCategory().getId()),
+                record.getPaymentMethod() == null ? null : new ApiId(record.getPaymentMethod().getId()));
     }
 }

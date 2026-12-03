@@ -1,6 +1,7 @@
 package com.danielhw99.payment.service;
 
 import com.danielhw99.auth.security.ActiveAccount;
+import com.danielhw99.paymentmethod.service.PaymentMethodSelection;
 
 import java.time.YearMonth;
 import com.danielhw99.payment.api.PaymentInput;
@@ -25,8 +26,10 @@ public class PaymentService {
     private final FixedBudgetItemRepository items;
     private final MonthlyBudgetRepository budgets;
     private final UserRepository users;
+    private final PaymentMethodSelection paymentMethods;
     public PaymentService(FixedPaymentRepository records, FixedBudgetItemRepository items,
-                          MonthlyBudgetRepository budgets, UserRepository users) {
+                          MonthlyBudgetRepository budgets, UserRepository users, PaymentMethodSelection paymentMethods) {
+        this.paymentMethods = paymentMethods;
         this.records = records; this.items = items; this.budgets = budgets; this.users = users;
     }
 
@@ -39,7 +42,10 @@ public class PaymentService {
         validate(month, input);
         FixedBudgetItem target = target(owner, month, input.budgetItemId().value());
         requireCapacity(target, input.amount(), null);
-        return response(records.saveAndFlush(new FixedPayment(target, input.date(), input.time(), input.title().strip(), input.amount())));
+        var method = paymentMethods.resolve(owner, input.paymentMethodId(), true);
+        var record = new FixedPayment(target, input.date(), input.time(), input.title().strip(), input.amount());
+        record.setPaymentMethod(method);
+        return response(records.saveAndFlush(record));
     }
 
     @Transactional(readOnly = true)
@@ -52,7 +58,9 @@ public class PaymentService {
         validate(month, input);
         FixedBudgetItem target = target(owner, month, input.budgetItemId().value());
         requireCapacity(target, input.amount(), record);
+        var method = paymentMethods.resolve(owner, input.paymentMethodId(), true);
         record.update(target, input.date(), input.time(), input.title().strip(), input.amount());
+        record.setPaymentMethod(method);
         return response(record);
     }
 
@@ -108,6 +116,7 @@ public class PaymentService {
 
     public static PaymentResponse response(FixedPayment record) {
         return new PaymentResponse(new ApiId(record.getId()), record.getOccurredOn(), record.getOccurredTime(),
-                record.getTitle(), record.getAmount(), new ApiId(record.getFixedBudgetItem().getId()));
+                record.getTitle(), record.getAmount(), new ApiId(record.getFixedBudgetItem().getId()),
+                record.getPaymentMethod() == null ? null : new ApiId(record.getPaymentMethod().getId()));
     }
 }

@@ -13,7 +13,7 @@ class SignupConsentMigrationTest {
    try(var c=java.sql.DriverManager.getConnection(db.getJdbcUrl(),db.getUsername(),db.getPassword());var s=c.createStatement()) {
     s.executeUpdate("INSERT INTO users(email,email_key,nickname,password_hash,privacy_policy_version,privacy_agreed_at,created_at,updated_at) VALUES ('legacy@example.com','legacy@example.com','Legacy','hash','v1','2026-11-01 12:34:56',NOW(6),NOW(6))");
    }
-   var migration=Flyway.configure().dataSource(db.getJdbcUrl(),db.getUsername(),db.getPassword()).cleanDisabled(true).createSchemas(false).baselineOnMigrate(false).load();
+   var migration=Flyway.configure().dataSource(db.getJdbcUrl(),db.getUsername(),db.getPassword()).cleanDisabled(true).createSchemas(false).baselineOnMigrate(false).target("14").load();
    assertThat(migration.migrate().migrationsExecuted).isEqualTo(1);
    assertThat(migration.migrate().migrationsExecuted).isZero();migration.validate();
    try(var c=java.sql.DriverManager.getConnection(db.getJdbcUrl(),db.getUsername(),db.getPassword());var s=c.createStatement();var row=s.executeQuery("SELECT * FROM users WHERE email='legacy@example.com'")) {

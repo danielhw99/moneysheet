@@ -27,7 +27,8 @@ class CashFlowServiceTest {
 
     final MonthlyCashFlowRepository records=mock(MonthlyCashFlowRepository.class);
     final MonthlyBudgetRepository budgets=mock(MonthlyBudgetRepository.class);
-    final CashFlowService service=new CashFlowService(records,budgets,users);
+    final com.danielhw99.paymentmethod.service.PaymentMethodSelection selection=mock(com.danielhw99.paymentmethod.service.PaymentMethodSelection.class);
+    final CashFlowService service=new CashFlowService(records,budgets,users,selection);
     final YearMonth month=YearMonth.of(2026,11);
     CashFlowInput input(long amount,CashFlowKindValue kind) { return new CashFlowInput(month.atDay(2),LocalTime.NOON,"  Salary  ",amount,kind); }
     MonthlyBudget budget(BudgetSetupStatus status) {
@@ -99,5 +100,19 @@ class CashFlowServiceTest {
         var row=existing(BudgetSetupStatus.READY);service.delete(1L,month,91L);verify(records).delete(row);
         code(ErrorCode.VALIDATION,()->service.get(1L,month,0L));code(ErrorCode.VALIDATION,()->service.get(1L,month,null));
         code(ErrorCode.NOT_FOUND,()->service.get(1L,month,92L));
+    }
+    @Test void persistsMonthlyMethodAndValidatesItsDirectionBeforeWriting() {
+        budget(BudgetSetupStatus.READY);
+        var method=mock(com.danielhw99.paymentmethod.entity.PaymentMethod.class);
+        when(method.getId()).thenReturn(12L);
+        when(records.saveAndFlush(any())).thenAnswer(call->{var row=call.getArgument(0);ReflectionTestUtils.setField(row,"id",91L);return row;});
+        for(var kind:CashFlowKindValue.values()) {
+            var direction=kind==CashFlowKindValue.INCOME ? com.danielhw99.paymentmethod.api.PaymentMethodDirection.INCOME : com.danielhw99.paymentmethod.api.PaymentMethodDirection.EXPENSE;
+            var id=new com.danielhw99.common.api.ApiId(12L);
+            when(selection.resolve(1L,id,true,direction)).thenReturn(method);
+            var result=service.create(1L,month,new CashFlowInput(month.atDay(2),LocalTime.NOON,"Monthly",100L,kind,id));
+            assertThat(result.paymentMethodId()).isEqualTo(id);
+            verify(selection).resolve(1L,id,true,direction);
+        }
     }
 }

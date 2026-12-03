@@ -34,7 +34,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.testcontainers.mysql.MySQLContainer;
 
-@SpringBootTest(properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=false"})
+@SpringBootTest(properties = {"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=false"})
 @ContextConfiguration(initializers = CategoryIntegrationTest.Database.class)
 class CategoryIntegrationTest {
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
@@ -155,7 +155,7 @@ class CategoryIntegrationTest {
                 budgetItems.findById(item.id().value()).orElseThrow(), month.atDay(1), java.time.LocalTime.NOON, "partial", 40L));
         var transaction = transactions.create(owner, month, new com.danielhw99.transaction.api.TransactionInput(
                 month.atDay(1), java.time.LocalTime.NOON, "lunch", 9L,
-                com.danielhw99.transaction.api.TransactionDirectionValue.EXPENSE, expense.id()));
+                com.danielhw99.transaction.api.TransactionDirectionValue.EXPENSE, expense.id(), null));
 
         service.update(owner, expense.id().value(), "Renamed");
         assertThat(transactions.get(owner, month, transaction.id().value()).categoryId()).isEqualTo(expense.id());

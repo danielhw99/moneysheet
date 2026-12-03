@@ -17,5 +17,7 @@ public record TransactionInput(
         @NotNull @Min(1) @Max(9_999_999_999L) Long amount,
         @NotNull TransactionDirectionValue direction,
         @JsonProperty(required = true)
-        @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED) ApiId categoryId) {
+        @Schema(nullable = true, requiredMode = Schema.RequiredMode.REQUIRED) ApiId categoryId,
+        @Schema(nullable = false, requiredMode = Schema.RequiredMode.REQUIRED,
+                description = "결제수단 ID. 필수 검증 활성화 시 필수입니다.") ApiId paymentMethodId) {
 }

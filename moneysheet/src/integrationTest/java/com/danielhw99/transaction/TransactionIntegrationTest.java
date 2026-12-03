@@ -39,7 +39,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.testcontainers.mysql.MySQLContainer;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=false", "spring.profiles.active=local"})
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=false", "spring.profiles.active=local"})
 @ContextConfiguration(initializers = TransactionIntegrationTest.Database.class)
 class TransactionIntegrationTest {
     static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4.13")
@@ -77,7 +77,7 @@ class TransactionIntegrationTest {
         budgets.saveAndFlush(new MonthlyBudget(user,month.atDay(1),BudgetSetupStatus.READY,11000L,15000L,10000L));
     }
     private TransactionInput input(int day,long amount,TransactionDirectionValue direction,ApiId category) {
-        return new TransactionInput(month.atDay(day),LocalTime.NOON,"기록",amount,direction,category);
+        return new TransactionInput(month.atDay(day),LocalTime.NOON,"기록",amount,direction,category, null);
     }
     @Test void crudPastReadyMonthOwnershipAndCategoryValidation() {
         User owner=user(), other=user(); ready(owner); ready(other);

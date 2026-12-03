@@ -86,16 +86,23 @@ class CashFlowIntegrationTest {
 
     User user() {
         String email=UUID.randomUUID()+"@example.com";
-        return users.saveAndFlush(new User(email,email,java.util.UUID.randomUUID().toString(),"hash","v1",LocalDateTime.now()));
+        User owner=new User(email,email,java.util.UUID.randomUUID().toString(),"hash","v1",LocalDateTime.now());
+        owner.initializePaymentMethods();
+        return users.saveAndFlush(owner);
     }
     MonthlyBudget budget(User owner,YearMonth selected,BudgetSetupStatus status) {
         return budgets.saveAndFlush(new MonthlyBudget(owner,selected.atDay(1),status,11000L,15000L,10000L));
     }
-    CashFlowInput input(YearMonth selected,int day,long amount,CashFlowKindValue kind) {
-        return new CashFlowInput(selected.atDay(day),LocalTime.NOON,"  Monthly record  ",amount,kind);
+    com.danielhw99.common.api.ApiId method(User owner,CashFlowKindValue kind) {
+        String direction=kind==CashFlowKindValue.INCOME?"INCOME":"EXPENSE";
+        Long id=jdbc.queryForObject("SELECT id FROM payment_methods WHERE user_id=? AND direction=? AND name_key='현금'",Long.class,owner.getId(),direction);
+        return new com.danielhw99.common.api.ApiId(id);
+    }
+    CashFlowInput input(User owner,YearMonth selected,int day,long amount,CashFlowKindValue kind) {
+        return new CashFlowInput(selected.atDay(day),LocalTime.NOON,"  Monthly record  ",amount,kind,method(owner,kind));
     }
     CashFlowResponse create(User owner,int day,long amount,CashFlowKindValue kind) {
-        return service.create(owner.getId(),month,input(month,day,amount,kind));
+        return service.create(owner.getId(),month,input(owner,month,day,amount,kind));
     }
     void code(ErrorCode expected,Runnable call) {
         assertThatThrownBy(call::run).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(expected);
@@ -108,7 +115,7 @@ class CashFlowIntegrationTest {
         assertThat(service.get(owner.getId(),month,income.id().value()).title()).isEqualTo("Monthly record");
         var all=reads.list(owner.getId(),month,null,null,null,50);
         assertThat(all.incomeTotal()).isEqualTo(100000);assertThat(all.expenseTotal()).isEqualTo(20000);assertThat(all.total()).isEqualTo(80000);
-        service.update(owner.getId(),month,expense.id().value(),new CashFlowInput(month.atDay(3),LocalTime.of(9,30),"Updated",30000L,CashFlowKindValue.EXTRA_EXPENSE));
+        service.update(owner.getId(),month,expense.id().value(),new CashFlowInput(month.atDay(3),LocalTime.of(9,30),"Updated",30000L,CashFlowKindValue.EXTRA_EXPENSE,method(owner,CashFlowKindValue.EXTRA_EXPENSE)));
         assertThat(service.get(owner.getId(),month,expense.id().value()).time()).isEqualTo(LocalTime.of(9,30));
         assertThat(reads.list(owner.getId(),month,null,null,null,50).total()).isEqualTo(70000);
         service.delete(owner.getId(),month,income.id().value());
@@ -124,7 +131,7 @@ class CashFlowIntegrationTest {
         var second=create(owner,1,20000,CashFlowKindValue.EXTRA_EXPENSE);
         var third=create(owner,2,40000,CashFlowKindValue.INCOME);
         var fourth=create(owner,2,10000,CashFlowKindValue.EXTRA_EXPENSE);
-        var earlier=service.create(owner.getId(),month,new CashFlowInput(month.atDay(2),LocalTime.of(11,0),"Earlier",5000L,CashFlowKindValue.EXTRA_EXPENSE));
+        var earlier=service.create(owner.getId(),month,new CashFlowInput(month.atDay(2),LocalTime.of(11,0),"Earlier",5000L,CashFlowKindValue.EXTRA_EXPENSE,method(owner,CashFlowKindValue.EXTRA_EXPENSE)));
         var seen=new java.util.ArrayList<com.danielhw99.common.api.ApiId>();String cursor=null;
         do {
             var page=reads.list(owner.getId(),month,null,null,cursor,1);assertThat(page.rows()).hasSize(1);
@@ -156,10 +163,10 @@ class CashFlowIntegrationTest {
     @Test void usersAndMonthsStayIndependentAndForeignRecordsAreNotFound() {
         User owner=user();budget(owner,month,BudgetSetupStatus.READY);var mine=create(owner,1,100,CashFlowKindValue.INCOME);
         User other=user();budget(other,month,BudgetSetupStatus.READY);create(other,1,9000,CashFlowKindValue.EXTRA_EXPENSE);
-        var past=month.minusMonths(1);budget(owner,past,BudgetSetupStatus.READY);service.create(owner.getId(),past,input(past,1,5000,CashFlowKindValue.INCOME));
+        var past=month.minusMonths(1);budget(owner,past,BudgetSetupStatus.READY);service.create(owner.getId(),past,input(owner,past,1,5000,CashFlowKindValue.INCOME));
         assertThat(reads.list(owner.getId(),month,null,null,null,50).total()).isEqualTo(100);
         code(ErrorCode.NOT_FOUND,()->service.get(other.getId(),month,mine.id().value()));
-        code(ErrorCode.NOT_FOUND,()->service.update(other.getId(),month,mine.id().value(),input(month,2,1,CashFlowKindValue.INCOME)));
+        code(ErrorCode.NOT_FOUND,()->service.update(other.getId(),month,mine.id().value(),input(owner,month,2,1,CashFlowKindValue.INCOME)));
         code(ErrorCode.NOT_FOUND,()->service.delete(other.getId(),month,mine.id().value()));
         code(ErrorCode.NOT_FOUND,()->service.get(owner.getId(),past,mine.id().value()));
         code(ErrorCode.NOT_FOUND,()->service.delete(owner.getId(),past,mine.id().value()));
@@ -168,12 +175,12 @@ class CashFlowIntegrationTest {
 
     @Test void monthKindAndValidationFailuresPreserveTheOriginalButPastRecordsAreEditable() {
         User owner=user();var past=month.minusMonths(1);budget(owner,past,BudgetSetupStatus.READY);
-        var row=service.create(owner.getId(),past,input(past,1,100,CashFlowKindValue.INCOME));
-        code(ErrorCode.VALIDATION,()->service.update(owner.getId(),past,row.id().value(),input(month,1,200,CashFlowKindValue.INCOME)));
-        code(ErrorCode.VALIDATION,()->service.update(owner.getId(),past,row.id().value(),input(past,2,200,CashFlowKindValue.EXTRA_EXPENSE)));
-        code(ErrorCode.VALIDATION,()->service.update(owner.getId(),past,row.id().value(),input(past,2,0,CashFlowKindValue.INCOME)));
+        var row=service.create(owner.getId(),past,input(owner,past,1,100,CashFlowKindValue.INCOME));
+        code(ErrorCode.VALIDATION,()->service.update(owner.getId(),past,row.id().value(),input(owner,month,1,200,CashFlowKindValue.INCOME)));
+        code(ErrorCode.VALIDATION,()->service.update(owner.getId(),past,row.id().value(),input(owner,past,2,200,CashFlowKindValue.EXTRA_EXPENSE)));
+        code(ErrorCode.VALIDATION,()->service.update(owner.getId(),past,row.id().value(),input(owner,past,2,0,CashFlowKindValue.INCOME)));
         assertThat(service.get(owner.getId(),past,row.id().value()).amount()).isEqualTo(100);
-        service.update(owner.getId(),past,row.id().value(),input(past,2,200,CashFlowKindValue.INCOME));
+        service.update(owner.getId(),past,row.id().value(),input(owner,past,2,200,CashFlowKindValue.INCOME));
         assertThat(service.get(owner.getId(),past,row.id().value()).amount()).isEqualTo(200);
         service.delete(owner.getId(),past,row.id().value());assertThat(records.findById(row.id().value())).isEmpty();
     }
@@ -194,7 +201,7 @@ class CashFlowIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM money_memos WHERE monthly_budget_id=?",Long.class,budget.getId())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fixed_payments p JOIN fixed_budget_items i ON i.id=p.fixed_budget_item_id WHERE i.monthly_budget_id=?",Long.class,budget.getId())).isZero();
         var main=mainRecords.saveAndFlush(new MainTransaction(budget,month.atDay(1),LocalTime.NOON,"Main deposit",900L,TransactionDirection.INCOME,null));
-        service.update(owner.getId(),month,income.id().value(),input(month,1,110000,CashFlowKindValue.INCOME));
+        service.update(owner.getId(),month,income.id().value(),input(owner,month,1,110000,CashFlowKindValue.INCOME));
         assertThat(reads.list(owner.getId(),month,null,null,null,50).total()).isEqualTo(90000);
         service.delete(owner.getId(),month,income.id().value());assertThat(mainRecords.findById(main.getId())).isPresent();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM main_transactions WHERE monthly_budget_id=?",Long.class,budget.getId())).isEqualTo(1);
@@ -203,6 +210,7 @@ class CashFlowIntegrationTest {
     @Test void actualHttpCrudAndSwaggerDocumentMatchTheContract() throws Exception {
         User owner=user();budget(owner,month,BudgetSetupStatus.READY);var session=session(owner);String path="/api/v1/months/"+month+"/cash-flows";
         String body="{\"date\":\"2026-11-01\",\"time\":\"12:30\",\"title\":\"Salary\",\"amount\":100,\"kind\":\"income\"}";
+        body=body.substring(0,body.length()-1)+",\"paymentMethodId\":\""+method(owner,CashFlowKindValue.INCOME).value()+"\"}";
         mvc.perform(post(path).session(session).contentType("application/json").content(body)).andExpect(status().isForbidden());
         var created=mvc.perform(post(path).session(session).with(SecurityMockMvcRequestPostProcessors.csrf()).contentType("application/json").content(body)).andExpect(status().isCreated()).andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.kind").value("income")).andReturn();
         String id=mapper.readTree(created.getResponse().getContentAsString()).path("id").asText();

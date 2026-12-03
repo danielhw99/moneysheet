@@ -43,7 +43,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.testcontainers.mysql.MySQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","spring.profiles.active=local"})
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","spring.profiles.active=local"})
 @AutoConfigureMockMvc
 @ContextConfiguration(initializers=IdempotencyIntegrationTest.Database.class)
 class IdempotencyIntegrationTest {
@@ -107,7 +107,7 @@ class IdempotencyIntegrationTest {
   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM main_transactions t JOIN monthly_budgets b ON b.id=t.monthly_budget_id WHERE b.user_id=?",Long.class,user.getId())).isZero();
  }
  @Test void concurrentRequestsSerializeAndDistinctKeysRemainDistinct() throws Exception {
-  var user=owner();String key=UUID.randomUUID().toString();var input=new TransactionInput(month.atDay(1),LocalTime.NOON,"Race",1L,TransactionDirectionValue.EXPENSE,null);
+  var user=owner();String key=UUID.randomUUID().toString();var input=new TransactionInput(month.atDay(1),LocalTime.NOON,"Race",1L,TransactionDirectionValue.EXPENSE,null, null);
   var start=new CountDownLatch(1);
   java.util.concurrent.Callable<Long> operation=()->{start.await();return writes.execute(user.getId(),key,"transactions",month,input,()->transactions.create(user.getId(),month,input),id->transactions.get(user.getId(),month,id),r->r.id().value()).id().value();};
   try(var executor=Executors.newFixedThreadPool(2)) {
@@ -118,7 +118,7 @@ class IdempotencyIntegrationTest {
   assertThat(mapper.readTree(one).path("id").asText()).isNotEqualTo(mapper.readTree(two).path("id").asText());
  }
  @Test void transactionRollsBackIfReceiptFailsAndAccountDeletionCascadesReceipts() {
-  var user=owner();var input=new TransactionInput(month.atDay(1),LocalTime.NOON,"Rollback",1L,TransactionDirectionValue.EXPENSE,null);
+  var user=owner();var input=new TransactionInput(month.atDay(1),LocalTime.NOON,"Rollback",1L,TransactionDirectionValue.EXPENSE,null, null);
   assertThatThrownBy(()->writes.execute(user.getId(),UUID.randomUUID().toString(),"invalid-operation",month,input,()->transactions.create(user.getId(),month,input),id->transactions.get(user.getId(),month,id),r->r.id().value())).isInstanceOf(RuntimeException.class);
   assertThat(records.findAll().stream().filter(r->r.getTitle().equals("Rollback")).count()).isZero();
   String key=UUID.randomUUID().toString();var row=writes.execute(user.getId(),key,"transactions",month,input,()->transactions.create(user.getId(),month,input),id->transactions.get(user.getId(),month,id),r->r.id().value());

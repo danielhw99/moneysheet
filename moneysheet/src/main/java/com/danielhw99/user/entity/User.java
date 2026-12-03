@@ -1,6 +1,12 @@
 package com.danielhw99.user.entity;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+import com.danielhw99.paymentmethod.entity.PaymentMethod;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.OneToMany;
 
 import com.danielhw99.common.persistence.BaseEntity;
 
@@ -21,6 +27,27 @@ public class User extends BaseEntity {
                 java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(token.getSelector()).equals(selector)
                 && token.active(now,sessionVersion));
     }
+
+    @Column(name = "payment_methods_initialized", nullable = false)
+    private boolean paymentMethodsInitialized;
+
+    @OneToMany(mappedBy = "user", cascade = CascadeType.PERSIST)
+    private List<PaymentMethod> paymentMethods = new ArrayList<>();
+
+    // Signup uses a new user. Existing users must hold the user write lock.
+    public void initializePaymentMethods() {
+        if (paymentMethodsInitialized) return;
+        for (String name : List.of("신용카드", "체크카드", "현금")) {
+            paymentMethods.add(new PaymentMethod(this, name, name));
+        }
+        for (String name : List.of("체크카드", "계좌이체", "현금")) {
+            paymentMethods.add(new PaymentMethod(this, name, name, com.danielhw99.paymentmethod.api.PaymentMethodDirection.INCOME));
+        }
+        paymentMethodsInitialized = true;
+    }
+
+    public boolean isPaymentMethodsInitialized() { return paymentMethodsInitialized; }
+    public List<PaymentMethod> getPaymentMethods() { return List.copyOf(paymentMethods); }
 
     @Column(name = "email", nullable = false, length = 254)
     private String email;
