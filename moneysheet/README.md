@@ -536,8 +536,8 @@ POST /api/v1/auth/session은 본문 없이 MS_REMEMBER 쿠키·CSRF로 호출합
 
 ## 결제수단 관리 API — BE #64 2차
 
-- `GET /api/v1/payment-methods`는 본인 목록을 `{items: [{id, name}]}`로 반환합니다. 이름·ID 오름차순이며 응답 ID는 문자열입니다.
-- `POST /api/v1/payment-methods`는 `{name}`으로 생성하거나 동일한 정규화 이름의 기존 항목을 재사용하고 200을 반환합니다.
+- `GET /api/v1/payment-methods?direction=expense`는 해당 방향의 본인 목록을 `{items: [{id, name, direction}]}`로 반환합니다. `direction`은 필수이며 `expense`(지출) 또는 `income`(입금)을 지정합니다. 이름·ID 오름차순이며 응답 ID는 문자열입니다.
+- `POST /api/v1/payment-methods`는 `{name: "현금", direction: "expense"}`으로 생성하거나 동일 방향·정규화 이름의 기존 항목을 재사용하고 200을 반환합니다. 본문의 `direction`은 필수이며 `expense` 또는 `income`을 지정합니다.
 - `PATCH /api/v1/payment-methods/{id}`는 기본 항목을 포함한 이름을 수정하고 ID를 유지합니다. 다른 항목과 중복이면 409 CONFLICT/name, 타인·미존재 ID는 404입니다.
 - 이름은 Unicode 앞뒤 공백 제거 후 1~100자이며 내부 공백을 유지합니다. 대소문자 무시 비교 키도 100자를 넘을 수 없습니다.
 - 생성·수정은 사용자 행 잠금으로 직렬화합니다. 세션 인증·쓰기 CSRF·no-store 응답과 기존 ApiError 규격을 적용합니다.
