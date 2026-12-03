@@ -556,3 +556,25 @@ POST /api/v1/auth/session은 본문 없이 MS_REMEMBER 쿠키·CSRF로 호출합
 - 구 FE로 롤백할 때는 먼저 호환 모드를 준비합니다. DB 컬럼·기존 연결을 삭제하거나 적용한 V15를 수정하지 않습니다. 실제 DB 적용과 운영 재시작은 별도 승인 절차입니다.
 - 이전 버전에서 저장한 Idempotency-Key 재시도는 paymentMethodId가 미지정일 때 기존 요청 해시와 일치하도록 유지합니다. 저장된 요청의 재시도는 기존 리소스를 조회하며, 선택을 바꾼 같은 키의 재사용은 409입니다. 새 기록 생성과 전체 수정에는 현재 필수 규칙이 적용됩니다.
 - 기존 통합 시나리오의 결제수단 없는 fixture는 명시적 호환 모드에서 유지합니다. PaymentMethodIntegrationTest는 필수 모드에서 생성·수정·소유권·미지정 기록·메모 완료/해제·Daily 요약과 계산 결과 보존을 검증합니다.
+
+
+## 월별 분석 API — #66
+
+Swagger UI의 `analysis` 그룹에서 다음 GET API를 확인할 수 있습니다. 세션 인증을 적용하고 성공 응답은 공통 래퍼 없이 DTO와 `Cache-Control: no-store`를 반환합니다.
+
+| 경로 | 조회 내용 |
+| --- | --- |
+| `/api/v1/analysis/months` | 본인이 생성한 월 목록, 최신순. `draft`/`ready` 상태 포함 |
+| `/api/v1/months/{month}/analysis` | 기존 Monthly 예산 요약 + 내역 지출·고정비 실제 지급의 결제수단별 합계 |
+| `/api/v1/months/{month}/analysis/transactions?direction=expense&groupBy=category` | 내역 분석. direction은 `expense`/`income`, groupBy는 `category`/`paymentMethod` 필수 |
+| `/api/v1/months/{month}/analysis/fixed-payments?groupBy=budgetItem` | 고정비 분석. groupBy는 `budgetItem`/`paymentMethod` 필수 |
+
+- 조회로 월·예산을 만들지 않습니다. 목록이 없으면 빈 배열이며, 상세 조회의 미생성·미준비 월은 기존 `409 BUDGET_NOT_READY`입니다.
+- 분석은 선택 월 전체를 집계합니다. 같은 월의 미래 날짜 기록도 포함하며, 사용자·월·입출금 방향을 구분합니다.
+- 월 현황의 예산 합계는 기존 Monthly 계산식을 유지합니다. 별도 실제 사용액은 **내역 지출 + 고정비 지급**이며 일반 입금·메모·Monthly 수입/그 외 지출은 제외합니다.
+- 그룹은 이름 대신 ID로 묶고 금액 내림차순, 동률이면 ID 숫자 오름차순(NULL 마지막)으로 정렬합니다. 삭제된 분류는 `id:null`, 카테고리는 ‘미분류’, 결제수단은 ‘미지정’에 포함합니다.
+- 고정비 항목별 분석에는 미지급 항목도 포함합니다. 결제수단별 행은 실제 지급액만 표시하므로 행의 `budget`과 `remaining`은 null입니다. 전체 예산·지급·잔액은 별도 합계로 반환합니다.
+- 금액은 안전한 정수 범위 안에서 반환하며 집계 범위 초과는 `409 AMOUNT_RANGE_EXCEEDED`입니다. 한 응답의 조회는 같은 읽기 전용 트랜잭션에서 수행합니다.
+- 신규 GET 확장이며 DB migration과 기존 쓰기 API 변경은 없습니다. 분석 화면 연결은 별도 FE 작업입니다.
+
+검증: Windows에서는 `gradlew.bat test --tests "*AnalysisServiceTest" --tests "*AnalysisMvcTest" bootJar`, 격리 MySQL 환경에서는 `./gradlew integrationTest --tests "*AnalysisIntegrationTest"`를 사용합니다. 통합 테스트는 Testcontainers 시험 DB를 생성하며 개발·운영 DB를 사용하지 않습니다.

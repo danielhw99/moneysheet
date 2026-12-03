@@ -88,6 +88,12 @@ public class OpenApiConfiguration {
     }
 
     @Bean
+    public GroupedOpenApi analysisDocumentation() {
+        return GroupedOpenApi.builder().group("analysis").pathsToMatch(
+                "/api/v1/analysis/**", "/api/v1/months/*/analysis", "/api/v1/months/*/analysis/**").build();
+    }
+
+    @Bean
     public GroupedOpenApi summaryDocumentation() {
         return GroupedOpenApi.builder().group("summaries").pathsToMatch("/api/v1/summaries/**").build();
     }
