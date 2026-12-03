@@ -21,4 +21,18 @@ public final class AnalysisDtos {
             @Schema(minimum="0",maximum="9007199254740991") long total,List<Group> rows) {}
     @Schema(name="MonthlyAnalysis",requiredProperties={"month","budgetSummary","paymentUsage"})
     public record Overview(YearMonth month,SummaryDtos.Monthly budgetSummary,PaymentUsage paymentUsage) {}
+
+    @Schema(name="TransactionAnalysis",requiredProperties={"month","direction","groupBy","total","rows"})
+    public record Transactions(YearMonth month,com.danielhw99.transaction.api.TransactionDirectionValue direction,
+            TransactionAnalysisGroup groupBy,@Schema(minimum="0",maximum="9007199254740991") long total,List<Group> rows) {}
+    @Schema(name="FixedAnalysisGroup",requiredProperties={"id","name","amount","budget","remaining"})
+    public record FixedGroup(@Schema(nullable=true,requiredMode=Schema.RequiredMode.REQUIRED) ApiId id,String name,
+            @Schema(minimum="0",maximum="9007199254740991") long amount,
+            @Schema(nullable=true,minimum="0",maximum="9007199254740991",requiredMode=Schema.RequiredMode.REQUIRED) Long budget,
+            @Schema(nullable=true,minimum="0",maximum="9007199254740991",requiredMode=Schema.RequiredMode.REQUIRED) Long remaining) {}
+    @Schema(name="FixedPaymentAnalysis",requiredProperties={"month","groupBy","budgetTotal","paidTotal","remainingTotal","rows"})
+    public record FixedPayments(YearMonth month,FixedAnalysisGroup groupBy,
+            @Schema(minimum="0",maximum="9007199254740991") long budgetTotal,
+            @Schema(minimum="0",maximum="9007199254740991") long paidTotal,
+            @Schema(minimum="0",maximum="9007199254740991") long remainingTotal,List<FixedGroup> rows) {}
 }

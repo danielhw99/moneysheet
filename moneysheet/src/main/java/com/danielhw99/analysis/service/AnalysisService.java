@@ -6,6 +6,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import com.danielhw99.analysis.api.AnalysisDtos;
+import com.danielhw99.analysis.api.TransactionAnalysisGroup;
+import com.danielhw99.analysis.api.FixedAnalysisGroup;
 import com.danielhw99.analysis.repository.AnalysisQueries;
 import com.danielhw99.analysis.repository.AnalysisQueries.RawGroup;
 import com.danielhw99.budget.entity.BudgetSetupStatus;
@@ -44,6 +46,33 @@ public class AnalysisService {
         long transactionTotal=total(transactions),fixedTotal=total(payments);
         return new AnalysisDtos.Overview(month,summaries.monthly(owner,month),
                 new AnalysisDtos.PaymentUsage(transactionTotal,fixedTotal,add(transactionTotal,fixedTotal),rows));
+    }
+    public AnalysisDtos.Transactions transactions(Long owner,YearMonth month,TransactionDirectionValue direction,TransactionAnalysisGroup groupBy) {
+        Long budget=ready(owner,month);
+        var raw=groupBy==TransactionAnalysisGroup.CATEGORY?queries.transactionCategories(owner,budget,month,direction)
+                :queries.transactionMethods(owner,budget,month,direction);
+        var rows=groups(raw,groupBy==TransactionAnalysisGroup.CATEGORY?"미분류":"미지정");
+        return new AnalysisDtos.Transactions(month,direction,groupBy,total(rows),rows);
+    }
+    public AnalysisDtos.FixedPayments fixedPayments(Long owner,YearMonth month,FixedAnalysisGroup groupBy) {
+        Long budget=ready(owner,month);
+        var items=new java.util.ArrayList<AnalysisDtos.FixedGroup>();
+        long budgetTotal=0,paidTotal=0;
+        for(var item:queries.fixedItems(owner,budget,month)) {
+            long planned=amount(item.budget()),paid=amount(item.amount());
+            if(paid>planned)throw new ApiException(ErrorCode.AMOUNT_RANGE_EXCEEDED);
+            budgetTotal=add(budgetTotal,planned);paidTotal=add(paidTotal,paid);
+            items.add(new AnalysisDtos.FixedGroup(new ApiId(item.id()),item.name(),paid,planned,planned-paid));
+        }
+        List<AnalysisDtos.FixedGroup> rows;
+        if(groupBy==FixedAnalysisGroup.BUDGET_ITEM) {
+            rows=items.stream().sorted(Comparator.comparingLong(AnalysisDtos.FixedGroup::amount).reversed()
+                    .thenComparing(row->row.id().value())).toList();
+        } else {
+            rows=groups(queries.fixedMethods(owner,budget,month),"미지정").stream()
+                    .map(row->new AnalysisDtos.FixedGroup(row.id(),row.name(),row.amount(),null,null)).toList();
+        }
+        return new AnalysisDtos.FixedPayments(month,groupBy,budgetTotal,paidTotal,budgetTotal-paidTotal,rows);
     }
     private Long ready(Long owner,YearMonth month) {
         var budget=budgets.findByUser_IdAndMonthStart(owner,month.atDay(1)).orElseThrow(()->new ApiException(ErrorCode.BUDGET_NOT_READY));

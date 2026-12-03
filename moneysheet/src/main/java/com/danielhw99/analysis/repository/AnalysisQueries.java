@@ -42,4 +42,27 @@ public class AnalysisQueries {
                 GROUP BY m.id,m.name
                 """,params(owner,budget,month),(rs,index)->new RawGroup(rs.getObject("id",Long.class),rs.getString("name"),rs.getBigDecimal("amount")));
     }
+
+    public List<RawGroup> transactionCategories(Long owner,Long budget,YearMonth month,TransactionDirectionValue direction) {
+        var args=new java.util.HashMap<>(params(owner,budget,month));args.put("direction",direction.name());
+        return jdbc.query("""
+                SELECT c.id,c.name,SUM(t.amount) AS amount
+                FROM main_transactions t
+                LEFT JOIN categories c ON c.id=t.category_id AND c.user_id=:owner
+                  AND c.scope='MAIN_TRANSACTION' AND c.direction=:direction
+                WHERE t.monthly_budget_id=:budget AND t.direction=:direction
+                  AND t.occurred_on>=:start AND t.occurred_on<:end
+                GROUP BY c.id,c.name
+                """,args,(rs,index)->new RawGroup(rs.getObject("id",Long.class),rs.getString("name"),rs.getBigDecimal("amount")));
+    }
+    public record RawFixed(Long id,String name,BigDecimal amount,BigDecimal budget) {}
+    public List<RawFixed> fixedItems(Long owner,Long budget,YearMonth month) {
+        return jdbc.query("""
+                SELECT i.id,i.name,i.amount AS budget,COALESCE(SUM(p.amount),0) AS amount
+                FROM fixed_budget_items i JOIN monthly_budgets b ON b.id=i.monthly_budget_id AND b.user_id=:owner
+                LEFT JOIN fixed_payments p ON p.fixed_budget_item_id=i.id AND p.occurred_on>=:start AND p.occurred_on<:end
+                WHERE i.monthly_budget_id=:budget
+                GROUP BY i.id,i.name,i.amount
+                """,params(owner,budget,month),(rs,index)->new RawFixed(rs.getLong("id"),rs.getString("name"),rs.getBigDecimal("amount"),rs.getBigDecimal("budget")));
+    }
 }

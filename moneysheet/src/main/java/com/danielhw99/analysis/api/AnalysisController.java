@@ -12,6 +12,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestParam;
+import com.danielhw99.transaction.api.TransactionDirectionValue;
 
 @RestController
 public class AnalysisController {
@@ -27,5 +29,18 @@ public class AnalysisController {
     public ResponseEntity<AnalysisDtos.Overview> overview(@AuthenticationPrincipal AuthPrincipal user,
             @Parameter(schema=@Schema(type="string",pattern="^[0-9]{4}-(0[1-9]|1[0-2])$")) @PathVariable YearMonth month) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.overview(user.userId(),month));
+    }
+
+    @GetMapping("/api/v1/months/{month}/analysis/transactions")
+    @Operation(summary="내역 카테고리·결제수단별 분석",description="월 전체의 지출 또는 입금을 ID별 집계합니다. 미분류·미지정은 null ID입니다.")
+    public ResponseEntity<AnalysisDtos.Transactions> transactions(@AuthenticationPrincipal AuthPrincipal user,
+            @PathVariable YearMonth month,@RequestParam TransactionDirectionValue direction,@RequestParam TransactionAnalysisGroup groupBy) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.transactions(user.userId(),month,direction,groupBy));
+    }
+    @GetMapping("/api/v1/months/{month}/analysis/fixed-payments")
+    @Operation(summary="고정비 항목·결제수단별 분석",description="항목별은 미지급 항목도 포함합니다. 결제수단별 행의 budget·remaining은 null이며 실제 지급액만 집계합니다.")
+    public ResponseEntity<AnalysisDtos.FixedPayments> fixedPayments(@AuthenticationPrincipal AuthPrincipal user,
+            @PathVariable YearMonth month,@RequestParam FixedAnalysisGroup groupBy) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.fixedPayments(user.userId(),month,groupBy));
     }
 }

@@ -9,6 +9,9 @@ import java.util.Optional;
 import com.danielhw99.analysis.repository.AnalysisQueries;
 import com.danielhw99.analysis.repository.AnalysisQueries.RawGroup;
 import com.danielhw99.analysis.service.AnalysisService;
+import com.danielhw99.analysis.api.TransactionAnalysisGroup;
+import com.danielhw99.analysis.api.FixedAnalysisGroup;
+import com.danielhw99.analysis.repository.AnalysisQueries.RawFixed;
 import com.danielhw99.budget.entity.MonthlyBudget;
 import com.danielhw99.budget.entity.BudgetSetupStatus;
 import com.danielhw99.budget.repository.MonthlyBudgetRepository;
@@ -62,5 +65,43 @@ class AnalysisServiceTest {
         ready();when(queries.transactionMethods(7L,51L,month,TransactionDirectionValue.EXPENSE)).thenReturn(List.of(group(1L,"Card",9007199254740991L)));
         when(queries.fixedMethods(7L,51L,month)).thenReturn(List.of(group(1L,"Card",1)));
         assertThatThrownBy(()->service.overview(7L,month)).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.AMOUNT_RANGE_EXCEEDED);
+    }
+
+    @Test void transactionBreakdownUsesDirectionAndGroupingAndOrdersEqualAmountsById() {
+        ready();
+        when(queries.transactionCategories(7L,51L,month,TransactionDirectionValue.INCOME)).thenReturn(List.of(
+                group(null,null,100),group(9L,"Same",100),group(8L,"Same",100)));
+        var result=service.transactions(7L,month,TransactionDirectionValue.INCOME,TransactionAnalysisGroup.CATEGORY);
+        assertThat(result.total()).isEqualTo(300);
+        assertThat(result.rows()).extracting(row->row.id()==null?null:row.id().value()).containsExactly(8L,9L,null);
+        assertThat(result.rows().getLast().name()).isEqualTo("미분류");
+        when(queries.transactionMethods(7L,51L,month,TransactionDirectionValue.EXPENSE)).thenReturn(List.of());
+        assertThat(service.transactions(7L,month,TransactionDirectionValue.EXPENSE,TransactionAnalysisGroup.PAYMENT_METHOD).rows()).isEmpty();
+    }
+    @Test void fixedItemsIncludeUnpaidButMethodRowsDoNotInventBudgets() {
+        ready();
+        when(queries.fixedItems(7L,51L,month)).thenReturn(List.of(
+                new RawFixed(2L,"Rent",new BigDecimal("300"),new BigDecimal("500")),
+                new RawFixed(3L,"Phone",BigDecimal.ZERO,new BigDecimal("100"))));
+        var result=service.fixedPayments(7L,month,FixedAnalysisGroup.BUDGET_ITEM);
+        assertThat(result.budgetTotal()).isEqualTo(600);assertThat(result.paidTotal()).isEqualTo(300);
+        assertThat(result.remainingTotal()).isEqualTo(300);
+        assertThat(result.rows()).extracting(row->row.amount()).containsExactly(300L,0L);
+        assertThat(result.rows().getLast().remaining()).isEqualTo(100);
+        when(queries.fixedMethods(7L,51L,month)).thenReturn(List.of(group(null,null,300)));
+        var methods=service.fixedPayments(7L,month,FixedAnalysisGroup.PAYMENT_METHOD);
+        assertThat(methods.rows().getFirst().name()).isEqualTo("미지정");
+        assertThat(methods.rows().getFirst().budget()).isNull();assertThat(methods.rows().getFirst().remaining()).isNull();
+    }
+    @Test void breakdownRejectsFractionalAndOverflowAggregates() {
+        ready();
+        when(queries.transactionCategories(7L,51L,month,TransactionDirectionValue.EXPENSE)).thenReturn(List.of(new RawGroup(1L,"Invalid",new BigDecimal("0.5"))));
+        assertThatThrownBy(()->service.transactions(7L,month,TransactionDirectionValue.EXPENSE,TransactionAnalysisGroup.CATEGORY))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.AMOUNT_RANGE_EXCEEDED);
+        when(queries.fixedItems(7L,51L,month)).thenReturn(List.of(
+                new RawFixed(1L,"A",BigDecimal.ZERO,new BigDecimal("9007199254740991")),
+                new RawFixed(2L,"B",BigDecimal.ZERO,BigDecimal.ONE)));
+        assertThatThrownBy(()->service.fixedPayments(7L,month,FixedAnalysisGroup.BUDGET_ITEM))
+                .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.AMOUNT_RANGE_EXCEEDED);
     }
 }
