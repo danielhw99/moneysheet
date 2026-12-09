@@ -98,3 +98,13 @@ tasks.register('migrationDist', Sync) {
     from(configurations.migrationRuntimeClasspath) { into 'lib' }
     into layout.buildDirectory.dir('migration-dist')
 }
+
+// Explicit operator tool; does not run with the application.
+tasks.register('adminAccess', JavaExec) {
+    group = 'database'
+    description = 'Explicitly grant or revoke banner administrator membership'
+    classpath = sourceSets.migration.runtimeClasspath
+    mainClass = 'com.danielhw99.migration.AdminAccess'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+}
+
