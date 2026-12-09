@@ -35,6 +35,8 @@ public class BannerImageNormalizer {
             if(!readers.hasNext()) throw BannerPolicy.invalid("file");
             var reader=readers.next();
             try {
+                boolean[] warned={false};
+                reader.addIIOReadWarningListener((sourceReader,message)->warned[0]=true);
                 reader.setInput(input,false,true);
                 String format=reader.getFormatName().toLowerCase(Locale.ROOT);
                 if(!((format.equals("jpeg") && content.equals("image/jpeg")) || (format.equals("png") && content.equals("image/png"))))
@@ -46,6 +48,7 @@ public class BannerImageNormalizer {
                 int sample=Math.max(1,Math.max(width,height)/2048);
                 parameter.setSourceSubsampling(sample,sample,0,0);
                 BufferedImage original=reader.read(0,parameter);
+                if(warned[0]) {original.flush();throw BannerPolicy.invalid("file");}
                 double ratio=Math.min(1.0,2048.0/Math.max(width,height));
                 int outputWidth=Math.max(1,(int)Math.round(width*ratio)),outputHeight=Math.max(1,(int)Math.round(height*ratio));
                 BufferedImage result=new BufferedImage(outputWidth,outputHeight,
@@ -71,6 +74,10 @@ public class BannerImageNormalizer {
         while(offset+12<=source.length) {
             int length=java.nio.ByteBuffer.wrap(source,offset,4).getInt();
             if(length<0 || length>source.length-offset-12) throw BannerPolicy.invalid("file");
+            var crc=new java.util.zip.CRC32();
+            crc.update(source,offset+4,length+4);
+            long stored=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(source,offset+8+length,4).getInt());
+            if(crc.getValue()!=stored) throw BannerPolicy.invalid("file");
             if(source[offset+4]=='a' && source[offset+5]=='c' && source[offset+6]=='T' && source[offset+7]=='L') return true;
             offset+=12+length;
         }

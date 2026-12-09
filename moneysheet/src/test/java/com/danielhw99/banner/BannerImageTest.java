@@ -40,6 +40,25 @@ class BannerImageTest {
         assertThatThrownBy(() -> normalizer.normalize(new MockMultipartFile("file", "x.jpg", "image/jpeg", bytes.toByteArray())))
                 .isInstanceOf(ApiException.class);
     }
+    @Test void rejectsTruncatedJpegButKeepsValidJpeg() throws Exception {
+        var bytes=new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(40,20,BufferedImage.TYPE_INT_RGB),"jpeg",bytes);
+        byte[] jpeg=bytes.toByteArray();var normalizer=new BannerImageNormalizer();
+        assertThat(normalizer.normalize(new MockMultipartFile("file","valid.jpg","image/jpeg",jpeg)).width()).isEqualTo(40);
+        byte[] truncated=java.util.Arrays.copyOf(jpeg,jpeg.length-2);
+        assertThatThrownBy(()->normalizer.normalize(new MockMultipartFile("file","truncated.jpg","image/jpeg",truncated)))
+                .isInstanceOf(ApiException.class);
+    }
+    @Test void rejectsPngWithBadAncillaryChunkCrc() throws Exception {
+        var bytes=new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(10,10,BufferedImage.TYPE_INT_RGB),"png",bytes);
+        byte[] png=bytes.toByteArray();
+        var chunk=new ByteArrayOutputStream();var data=new java.io.DataOutputStream(chunk);
+        data.writeInt(3);data.writeBytes("tEXt");data.write(new byte[]{'a',0,'b'});data.writeInt(0);
+        var corrupt=new ByteArrayOutputStream();corrupt.write(png,0,33);corrupt.write(chunk.toByteArray());corrupt.write(png,33,png.length-33);
+        assertThatThrownBy(()->new BannerImageNormalizer().normalize(new MockMultipartFile("file","bad-crc.png","image/png",corrupt.toByteArray())))
+                .isInstanceOf(ApiException.class);
+    }
     @Test void rejectsAnimatedPngEvenWhenJdkReaderOnlyReportsDefaultFrame() throws Exception {
         var bytes=new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(10,10,BufferedImage.TYPE_INT_RGB),"png",bytes);

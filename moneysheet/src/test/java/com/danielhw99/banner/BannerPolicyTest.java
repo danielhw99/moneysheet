@@ -37,6 +37,11 @@ class BannerPolicyTest {
         assertThatThrownBy(() -> policy.validate(new Input("t", "", "a", "announcement", List.of("home"), 0, start, start,
                 new Target("install", null, null, null)))).isInstanceOf(ApiException.class);
     }
+    @Test void releaseVersionMustFitPersistedTargetLengthBeforeMatching() {
+        assertThat(policy.validate(input(new Target("releaseNotes",null,"1.2.3",null))).target().version()).isEqualTo("1.2.3");
+        assertThatThrownBy(()->policy.validate(input(new Target("releaseNotes",null,"1".repeat(2045)+".2.3",null))))
+                .isInstanceOf(ApiException.class);
+    }
     private Input ad(String url) {
         return new Input("ad", "", "ad", "advertisement", List.of("home"), 0, null, null, new Target("external", null, null, url));
     }

@@ -36,6 +36,7 @@ public class BannerPolicy {
         boolean valid=switch(target.type()) {
             case "screen" -> "displaySettings".equals(target.screen()) && target.version()==null && target.url()==null;
             case "releaseNotes" -> target.screen()==null && target.url()==null && target.version()!=null
+                    && target.version().length()<=2048
                     && target.version().matches("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)");
             case "install" -> target.screen()==null && target.version()==null && target.url()==null;
             case "external" -> target.screen()==null && target.version()==null && external(target.url());
