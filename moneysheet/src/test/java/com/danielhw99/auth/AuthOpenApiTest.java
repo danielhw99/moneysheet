@@ -6,6 +6,26 @@ import io.swagger.v3.oas.models.PathItem;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
 class AuthOpenApiTest {
+ @Test void adminActionsDeclareSessionAndWriteCsrfWhilePublicBannersRemainAnonymous() {
+  var api=new OpenApiConfiguration().moneySheetOpenApi()
+   .path("/api/v1/admin/me",new PathItem().get(new Operation()))
+   .path("/api/v1/admin/banners",new PathItem().get(new Operation()).post(new Operation()))
+   .path("/api/v1/admin/banners/{id}",new PathItem().get(new Operation()).put(new Operation()).delete(new Operation()))
+   .path("/api/v1/admin/banners/{id}/visibility",new PathItem().patch(new Operation()))
+   .path("/api/v1/banners",new PathItem().get(new Operation()))
+   .path("/api/v1/banners/{id}/image",new PathItem().get(new Operation()));
+  new AuthOpenApiConfiguration().sessionAndCsrfDocumentation().customise(api);
+  api.getPaths().forEach((path,item)->item.readOperationsMap().forEach((method,operation)->{
+   if(path.startsWith("/api/v1/admin/")) {
+    assertThat(operation.getSecurity()).hasSize(1);
+    if(method==PathItem.HttpMethod.GET) assertThat(operation.getSecurity().getFirst()).containsOnlyKeys("sessionCookie");
+    else {
+     assertThat(operation.getSecurity().getFirst()).containsOnlyKeys("sessionCookie","csrfToken");
+     assertThat(operation.getParameters()).anyMatch(p->p.getName().equals("X-CSRF-TOKEN")&&Boolean.TRUE.equals(p.getRequired()));
+    }
+   } else assertThat(operation.getSecurity()).isNullOrEmpty();
+  }));
+ }
  @Test void cookieAndCsrfAreRequiredTogetherForLogout() {
   var api=new OpenApiConfiguration().moneySheetOpenApi()
     .path("/api/v1/auth/logout",new PathItem().post(new Operation()))

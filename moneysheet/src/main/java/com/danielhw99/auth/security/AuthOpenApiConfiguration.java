@@ -24,7 +24,7 @@ public class AuthOpenApiConfiguration {
                 if((path.equals("/api/v1/me") || path.startsWith("/api/v1/me/")) || path.equals("/api/v1/auth/logout")
                         || path.equals("/api/v1/categories") || path.startsWith("/api/v1/categories/")
                         || path.equals("/api/v1/payment-methods") || path.startsWith("/api/v1/payment-methods/") || path.startsWith("/api/v1/months/")
-                        || path.startsWith("/api/v1/summaries/")) requirement.addList("sessionCookie");
+                        || path.startsWith("/api/v1/summaries/") || path.startsWith("/api/v1/admin/")) requirement.addList("sessionCookie");
                 if(method==io.swagger.v3.oas.models.PathItem.HttpMethod.POST && path.startsWith("/api/v1/auth/")) requirement.addList("csrfToken");
                 if((path.equals("/api/v1/categories") || path.startsWith("/api/v1/categories/")
                         || path.equals("/api/v1/payment-methods") || path.startsWith("/api/v1/payment-methods/")) && method!=io.swagger.v3.oas.models.PathItem.HttpMethod.GET) {
@@ -32,7 +32,7 @@ public class AuthOpenApiConfiguration {
                     operation.addParametersItem(new Parameter().name("X-CSRF-TOKEN").in("header").required(true)
                             .schema(new io.swagger.v3.oas.models.media.StringSchema()));
                 }
-                if((path.startsWith("/api/v1/months/") || path.equals("/api/v1/me") || path.startsWith("/api/v1/me/")) && method!=io.swagger.v3.oas.models.PathItem.HttpMethod.GET) {
+                if((path.startsWith("/api/v1/months/") || path.equals("/api/v1/me") || path.startsWith("/api/v1/me/") || path.startsWith("/api/v1/admin/")) && method!=io.swagger.v3.oas.models.PathItem.HttpMethod.GET) {
                     requirement.addList("csrfToken");
                     operation.addParametersItem(new Parameter().name("X-CSRF-TOKEN").in("header").required(true)
                             .schema(new io.swagger.v3.oas.models.media.StringSchema()));
