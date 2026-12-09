@@ -41,6 +41,16 @@ public class OpenApiConfiguration {
     }
 
     @Bean
+    public GroupedOpenApi bannerDocumentation() {
+        return GroupedOpenApi.builder().group("banners").pathsToMatch("/api/v1/banners", "/api/v1/banners/**").build();
+    }
+
+    @Bean
+    public GroupedOpenApi bannerAdminDocumentation() {
+        return GroupedOpenApi.builder().group("admin-banners").pathsToMatch("/api/v1/admin/**").build();
+    }
+
+    @Bean
     public GroupedOpenApi authDocumentation() {
         return GroupedOpenApi.builder().group("auth").pathsToMatch("/api/v1/auth/**", "/api/v1/me", "/api/v1/me/**").build();
     }

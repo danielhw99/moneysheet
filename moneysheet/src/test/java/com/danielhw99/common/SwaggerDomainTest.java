@@ -28,7 +28,7 @@ class SwaggerDomainTest {
                 .filter(method -> method.getReturnType() == GroupedOpenApi.class).toList();
         var names = new java.util.ArrayList<String>();
         for (var method : methods) names.add(((GroupedOpenApi) method.invoke(new OpenApiConfiguration())).getGroup());
-        assertThat(names).containsExactlyInAnyOrder("auth", "categories", "payment-methods", "budgets", "transactions", "memos", "payments", "cash-flows", "summaries", "analysis", "balance-checks");
+        assertThat(names).containsExactlyInAnyOrder("auth", "categories", "payment-methods", "budgets", "transactions", "memos", "payments", "cash-flows", "summaries", "analysis", "balance-checks", "banners", "admin-banners");
     }
     @Test void memoResponsesDeclareAllRequiredFields() {
         var converter=io.swagger.v3.core.converter.ModelConverters.getInstance();

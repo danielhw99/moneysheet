@@ -65,7 +65,7 @@ class PaymentMethodIntegrationTest {
             } catch (java.sql.SQLException error) {
                 throw new IllegalStateException("Could not prepare isolated V14 fixtures", error);
             }
-            assertThat(migrations().migrate().migrationsExecuted).isEqualTo(3);
+            assertThat(migrations().migrate().migrationsExecuted).isEqualTo(4);
             TestPropertyValues.of("spring.datasource.url=" + MYSQL.getJdbcUrl(),
                     "spring.datasource.username=" + MYSQL.getUsername(),
                     "spring.datasource.password=" + MYSQL.getPassword(),
