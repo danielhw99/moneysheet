@@ -40,4 +40,15 @@ class BannerImageTest {
         assertThatThrownBy(() -> normalizer.normalize(new MockMultipartFile("file", "x.jpg", "image/jpeg", bytes.toByteArray())))
                 .isInstanceOf(ApiException.class);
     }
+    @Test void rejectsAnimatedPngEvenWhenJdkReaderOnlyReportsDefaultFrame() throws Exception {
+        var bytes=new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(10,10,BufferedImage.TYPE_INT_RGB),"png",bytes);
+        byte[] png=bytes.toByteArray();
+        var chunk=new ByteArrayOutputStream();var data=new java.io.DataOutputStream(chunk);
+        data.writeInt(8);data.writeBytes("acTL");data.writeInt(2);data.writeInt(0);
+        var crc=new java.util.zip.CRC32();crc.update(chunk.toByteArray(),4,12);data.writeInt((int)crc.getValue());
+        var animated=new ByteArrayOutputStream();animated.write(png,0,33);animated.write(chunk.toByteArray());animated.write(png,33,png.length-33);
+        assertThatThrownBy(()->new BannerImageNormalizer().normalize(new MockMultipartFile("file","animated.png","image/png",animated.toByteArray())))
+                .isInstanceOf(ApiException.class);
+    }
 }

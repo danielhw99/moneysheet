@@ -4,6 +4,7 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -26,7 +27,10 @@ public class BannerImageNormalizer {
         String content=file.getContentType();
         if(!"image/jpeg".equals(content) && !"image/png".equals(content)) throw BannerPolicy.invalid("file");
         if(!decoding.tryAcquire()) throw new ApiException(ErrorCode.RATE_LIMITED,2L);
-        try(var input=new MemoryCacheImageInputStream(file.getInputStream())) {
+        try {
+            byte[] source=file.getBytes();
+            if(source.length>5*1024*1024 || (content.equals("image/png") && animatedPng(source))) throw BannerPolicy.invalid("file");
+            try(var input=new MemoryCacheImageInputStream(new ByteArrayInputStream(source))) {
             var readers=ImageIO.getImageReaders(input);
             if(!readers.hasNext()) throw BannerPolicy.invalid("file");
             var reader=readers.next();
@@ -55,10 +59,22 @@ public class BannerImageNormalizer {
                 ImageIO.write(result,format,output); result.flush();
                 byte[] bytes=output.toByteArray();
                 if(bytes.length==0 || bytes.length>2*1024*1024) throw BannerPolicy.invalid("file");
-                return new Normalized(bytes,content,outputWidth,outputHeight,checksum(bytes),checksum(file.getBytes()));
+                return new Normalized(bytes,content,outputWidth,outputHeight,checksum(bytes),checksum(source));
             } finally { reader.dispose(); }
+            }
         } catch(IOException | IllegalArgumentException invalid) { throw BannerPolicy.invalid("file"); }
         finally { decoding.release(); }
+    }
+    private boolean animatedPng(byte[] source) {
+        // The JDK PNG reader ignores APNG animation chunks and reports only one image.
+        int offset=8;
+        while(offset+12<=source.length) {
+            int length=java.nio.ByteBuffer.wrap(source,offset,4).getInt();
+            if(length<0 || length>source.length-offset-12) throw BannerPolicy.invalid("file");
+            if(source[offset+4]=='a' && source[offset+5]=='c' && source[offset+6]=='T' && source[offset+7]=='L') return true;
+            offset+=12+length;
+        }
+        return false;
     }
     public static String checksum(byte[] bytes) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }

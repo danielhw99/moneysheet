@@ -578,3 +578,71 @@ Swagger UI의 `analysis` 그룹에서 다음 GET API를 확인할 수 있습니�
 - 신규 GET 확장이며 DB migration과 기존 쓰기 API 변경은 없습니다. 분석 화면 연결은 별도 FE 작업입니다.
 
 검증: Windows에서는 `gradlew.bat test --tests "*AnalysisServiceTest" --tests "*AnalysisMvcTest" bootJar`, 격리 MySQL 환경에서는 `./gradlew integrationTest --tests "*AnalysisIntegrationTest"`를 사용합니다. 통합 테스트는 Testcontainers 시험 DB를 생성하며 개발·운영 DB를 사용하지 않습니다.
+
+## 배너 관리자 API (BE #68)
+
+사용자 배너 조회와 내부 관리자 API를 제공합니다. 기본값은 **비활성**이며, 이 코드 병합만으로 배너·관리자 권한·관리자 포트를 만들거나 기존 FE 배너를 교체하지 않습니다. Flyway V18은 별도 명시적 적용이 필요합니다.
+
+### 접근과 운영 준비
+
+- 사용자 GET은 로그인 없이 허용합니다. 관리자 API는 실제 내부 connector의 로컬 포트, 직접 로그인 세션, 매 요청의 활성 `admin_memberships`를 모두 검사합니다. 사용자 헤더·Tailscale 연결·FE 표시만으로 관리자 권한을 주지 않습니다.
+- 기존 로그인·CSRF·로그아웃을 재사용합니다. 관리자 변경에는 CSRF가 필요하고, 자동 로그인 복원으로 만든 세션은 관리자 API에서403입니다. 관리 UI에서는 로그인 유지를 사용하지 않습니다.
+- 관리자 회원가입·권한 변경 API는 없습니다. 이메일 인증을 마친 **별도 관리 계정**을 운영자가 명시적으로 지정합니다. 권한 부여/회수는 기존 세션 버전을 증가시키므로 다시 로그인해야 합니다.
+- `BANNERS_ENABLED=false`, `BANNER_ADMIN_PORT=0`이 기본입니다. 비활성 사용자 목록은 새 테이블·볼륨을 조회하지 않고 빈 목록을 반환합니다.
+- 내부 리스너를 켤 때 `BANNER_ADMIN_PORT`는 일반 앱 포트와 달라야 합니다. `BANNER_ADMIN_BIND_ADDRESS` 기본값은 loopback입니다. Private 운영 구성에서 별도 내부 HTTPS 출처·Tailscale 전용 경로·공개 프록시의 `/admin` 및 `/api/v1/admin` 차단을 먼저 준비해야 합니다. 이 PR에서 공개 포트/방화벽/프록시를 변경하지 않습니다.
+- `BANNER_STORAGE_ROOT`는 BE만 쓰는 전용 영구 볼륨입니다. 기본 `/var/lib/moneysheet/banners`, `BANNER_MAX_STORAGE_BYTES` 기본128MiB입니다. 업로드 디렉터리를 프록시 정적 경로로 공개하지 않습니다. 심볼릭 링크 경로는 거부합니다.
+- `BANNER_ALLOWED_EXTERNAL_HOSTS`는 쉼표로 구분한 정확한 소문자 HTTPS 호스트 허용 목록이며 기본은 비어 있습니다. 와일드카드·IP·사용자정보·비표준 포트는 허용하지 않습니다. 서버는 외부 링크를 방문하거나 이미지를 다운로드하지 않습니다.
+
+적용 순서: 운영 DB/이미지 백업 계획 확정 → V18 명시적 migrate/validate → 전용 볼륨·내부 HTTPS/Tailscale 접근·공개 차단 준비 → 관리 계정 생성/이메일 인증 → 권한 부여 → 직접 로그인과 접근 거부 검수 → 명시적 기능 활성화. 개발·운영 DB 마이그레이션과 관리자 생성은 구현 검증에 포함하지 않습니다.
+
+운영자 도구는 migration 런타임에만 들어갑니다. 대상 DB와 migration 계정의 환경변수는 기존 안전한 주입 방식을 사용하며, 비밀번호를 명령행 인자로 넣지 않습니다.
+
+```bash
+# MIGRATION_DB_URL / MIGRATION_DB_USERNAME=moneysheet_migration / MIGRATION_DB_PASSWORD 필요
+./gradlew adminAccess --args='grant 123'
+./gradlew adminAccess --args='revoke 123'
+# migrationDist를 사용하는 운영자는 같은 런타임의 명시적 CLI를 사용
+java -cp 'classes:lib/*' com.danielhw99.migration.AdminAccess grant 123
+```
+
+`123`은 예시 ID입니다. 확인된 관리 전용 계정 ID만 지정합니다. 이미 같은 권한 상태면 변경하지 않으며, 권한 변경 이력은 사용자 비밀번호·토큰 없이 기록합니다.
+
+### API와 데이터
+
+| 접근 | Method / 경로 | 동작 |
+|---|---|---|
+| 사용자 | `GET /api/v1/banners?placement=home` | home/daily의 현재 배너와 nextChangeAt, no-store |
+| 사용자 | `GET /api/v1/banners/{id}/image` | 현재 노출 이미지, 무결성/노출 검증 후 ETag/304, no-cache·nosniff |
+| 관리자 | `GET /api/v1/admin/me` | 관리자 확인·권한·이미지/링크 제한 |
+| 관리자 | `GET /api/v1/admin/banners` | ID 내림차순 커서 페이지, limit20/최대100, includeArchived=false |
+| 관리자 | `GET /api/v1/admin/banners/{id}` | 편집 상세 |
+| 관리자 | `POST /api/v1/admin/banners` | 비활성 초안201, JSON data + 선택 file |
+| 관리자 | `PUT /api/v1/admin/banners/{id}` | 최신 version·전체 필드·선택 이미지 묶음 저장 |
+| 관리자 | `PATCH /api/v1/admin/banners/{id}/visibility` | version/enabled 게시·중단 |
+| 관리자 | `GET /api/v1/admin/banners/{id}/image` | 관리자 이미지 미리보기, no-store |
+| 관리자 | `DELETE /api/v1/admin/banners/{id}?version=7` | 논리 삭제204, 재삭제404 |
+| 관리자 | `GET /api/v1/admin/banners/{id}/changes` | 생성·수정·게시·중단·삭제 감사 이력, 삭제 후에도 조회 가능 |
+
+POST/PUT은 `multipart/form-data`, `data` 파트의 Content-Type은 `application/json`입니다. POST는 enabled/id/version/관리자 ID를 받지 않습니다. PUT은 version과 enabled를 포함한 전체 편집 필드가 필요하며 file 생략 시 이미지를 유지합니다. 구조화된 target은 아래 중 하나입니다.
+
+```json
+{"title":"레트로 모드 소개","description":"화면 설정에서 확인하세요.","imageAlt":"레트로 모드 배너","kind":"announcement","placements":["home","daily"],"displayOrder":0,"startsAt":null,"endsAt":null,"target":{"type":"screen","screen":"displaySettings"}}
+```
+
+- 앱 소식(announcement): `screen/displaySettings`, `releaseNotes/version(x.y.z)`, `install`. 외부 광고(advertisement): `external/url(허용 HTTPS 호스트)`만 허용합니다. 다른 타입의 불필요한 필드·알려지지 않은 요청 필드는 거부합니다.
+- title1~80자, description0~300자, imageAlt1~200자, displayOrder0~999, placements는 home/daily의 중복 없는 비어 있지 않은 배열입니다.
+- 이미지 없는 초안도 저장할 수 있지만 게시할 수 없습니다. 초안과 게시 후 중단 상태는 최초 게시 시각으로 구분합니다. 삭제/비활성/예약/만료 상태를 사용자 목록에서 제외합니다.
+- 예약 입력은 오프셋 있는 ISO8601, 저장/응답은 UTC이며 기간은 `[startsAt, endsAt)`입니다. 공개 목록은 순서→ID 오름차순이며, nextChangeAt은 해당 위치 정상 이미지의 다음 예약 경계입니다. FE가 재조회하지 않은 기존 화면의 즉시 제거는 보장하지 않습니다.
+- 위치별 동시 게시 상한은10개입니다. DB 제어 행을 잠가 여러 관리자의 게시·기간/위치 변경을 직렬화합니다. PUT/PATCH/DELETE는 최신 version과 다르면409이며 기존 값이 유지됩니다.
+- POST는 기존 UUID Idempotency-Key를 지원합니다. JSON+원본 파일 SHA-256이 같으면 기존 ID를 반환하고 파일을 중복 저장하지 않습니다. 기존 영수증 테이블의 기술적 month_start 범위는2000-01-01 고정이며 금융 예산과 연결되지 않습니다.
+- 성공은 DTO 직접 반환, 오류는 기존18개 ErrorCode와 ApiError를 유지합니다. 멀티파트 최대 크기를 넘는413은 Servlet/프록시 계층의 응답일 수 있습니다. local Swagger에 banners/admin-banners 그룹이 추가됩니다.
+
+### 이미지·실패·백업 경계
+
+JPEG/PNG5MiB 이하, 한 변8192px 이하와2400만 화소 이하를 모두 만족해야 합니다. 긴 변2048px로 비율을 유지해 재인코딩하며 저장 결과는2MiB 이하입니다. 프로필 사진처럼 정사각형으로 자르지 않습니다. MIME/실제 형식/손상/다중 프레임을 검사하고 메타데이터·원본 파일명을 보존하지 않습니다. WebP/SVG/GIF는 지원하지 않습니다. 디코딩은 한 번에1개이며 동시 업로드는429/Retry-After로 제한합니다.
+
+새 UUID 파일이 완성된 뒤 이미지 메타데이터·배너 포인터·문구·링크·version·감사를 하나의 DB 트랜잭션으로 바꿉니다. 확정 롤백이면 새 후보 파일만 제거하고 이전 파일은 유지합니다. 커밋 결과 불명확/프로세스 중단 시에는 참조 가능 파일을 임의 삭제하지 않습니다. 파일 누락·손상은 사용자 조회에서 비노출/404로 처리합니다.
+
+이미지와 감사 이력은 보관 정책 확정 전 자동 물리 삭제하지 않습니다. 따라서 이미지 교체로 용량 상한에 도달하면 운영자의 참조 대조·보관 정책이 필요합니다. 업로드/변경을 일시 중지한 동일 복구 시점의 **DB와 이미지 볼륨**을 함께 백업·복원해야 하며, DB 백업만으로 이미지를 복구할 수 없습니다. 이 백업 잠금·볼륨 복구와 Private 관리자 배포 구성은 후속 OPS 작업입니다. 기능을 끄면 배너 변경 없이 노출/API 관리 접근을 중단할 수 있습니다. 적용한 V18을 수정하거나 자동 down/clean하지 않습니다.
+
+검증 기록(2026-12-09): Windows 전체 단위 테스트321개·통합 소스 컴파일·bootJar·migrationDist 통과. Ubuntu22.04의 격리 Testcontainers MySQL8.4.13에서 V1~V18과 배너 통합8개 시나리오 통과. 실제 개발/운영 DB·관리자 계정·배포 구성은 변경하지 않았습니다.

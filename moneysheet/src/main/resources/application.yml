@@ -65,3 +65,12 @@ logging.level.org.springframework.security: INFO
 moneysheet:
   payment-methods:
     required: ${PAYMENT_METHODS_REQUIRED:true}
+
+  # Fail closed until the private administrator ingress and image volume are prepared.
+  banners:
+    enabled: ${BANNERS_ENABLED:false}
+    admin-port: ${BANNER_ADMIN_PORT:0}
+    admin-bind-address: ${BANNER_ADMIN_BIND_ADDRESS:127.0.0.1}
+    storage-root: ${BANNER_STORAGE_ROOT:/var/lib/moneysheet/banners}
+    max-storage-bytes: ${BANNER_MAX_STORAGE_BYTES:134217728}
+    allowed-external-hosts: ${BANNER_ALLOWED_EXTERNAL_HOSTS:}

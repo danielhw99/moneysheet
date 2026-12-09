@@ -18,6 +18,7 @@ public class AdminConnectorConfiguration {
             if (properties.getAdminPort() == factory.getPort())
                 throw new IllegalStateException("Admin and public listeners must differ");
             var connector = new Connector(TomcatServletWebServerFactory.DEFAULT_PROTOCOL);
+            connector.setThrowOnFailure(true);
             connector.setPort(properties.getAdminPort());
             try {
                 ((AbstractProtocol<?>) connector.getProtocolHandler()).setAddress(
