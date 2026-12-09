@@ -17,13 +17,13 @@ import com.danielhw99.banner.api.BannerDtos.Input;
 import com.danielhw99.banner.api.BannerDtos.Target;
 import com.danielhw99.banner.api.BannerDtos.Update;
 import com.danielhw99.banner.service.BannerService;
+import com.danielhw99.banner.config.BannerProperties;
 import com.danielhw99.common.error.ApiException;
 import com.danielhw99.user.entity.User;
 import com.danielhw99.user.repository.UserRepository;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
-import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -34,10 +34,17 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
+import org.springframework.boot.web.server.WebServerFactoryCustomizer;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerInitializedEvent;
 import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContextInitializer;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
@@ -54,20 +61,40 @@ import tools.jackson.databind.json.JsonMapper;
     "spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","server.servlet.session.cookie.secure=false","moneysheet.banners.enabled=true"})
 @AutoConfigureMockMvc
 @ContextConfiguration(initializers=BannerIntegrationTest.Database.class)
+@Import(BannerIntegrationTest.EphemeralAdminConnector.class)
 class BannerIntegrationTest {
     static final MySQLContainer MYSQL=new MySQLContainer("mysql:8.4.13").withDatabaseName("banner_test")
         .withCreateContainerCmdModifier(command->command.getHostConfig().withPortBindings(new com.github.dockerjava.api.model.PortBinding(
                 com.github.dockerjava.api.model.Ports.Binding.bindIp("127.0.0.1"),com.github.dockerjava.api.model.ExposedPort.tcp(3306))));
     static Path storage;
     static int adminPort;
+    @TestConfiguration(proxyBeanMethods=false)
+    static class EphemeralAdminConnector {
+        @Bean org.apache.catalina.connector.Connector testAdminConnector() throws java.net.UnknownHostException {
+            var connector=new org.apache.catalina.connector.Connector(TomcatServletWebServerFactory.DEFAULT_PROTOCOL);
+            connector.setPort(0);connector.setThrowOnFailure(true);
+            ((org.apache.coyote.AbstractProtocol<?>)connector.getProtocolHandler()).setAddress(java.net.InetAddress.getByName("127.0.0.1"));
+            return connector;
+        }
+        @Bean WebServerFactoryCustomizer<TomcatServletWebServerFactory> ephemeralConnector(org.apache.catalina.connector.Connector testAdminConnector) {
+            return factory->factory.addAdditionalConnectors(testAdminConnector);
+        }
+        @Bean ApplicationListener<ServletWebServerInitializedEvent> actualAdminPort(org.apache.catalina.connector.Connector testAdminConnector,BannerProperties properties) {
+            return event->{
+                adminPort=testAdminConnector.getLocalPort();
+                if(adminPort<=0) throw new IllegalStateException("Test admin connector did not bind");
+                properties.setAdminPort(adminPort);
+            };
+        }
+    }
     static class Database implements ApplicationContextInitializer<ConfigurableApplicationContext> {
         public void initialize(ConfigurableApplicationContext context) {
             MYSQL.start();
             Flyway.configure().dataSource(MYSQL.getJdbcUrl(),MYSQL.getUsername(),MYSQL.getPassword()).cleanDisabled(true).createSchemas(false).load().migrate();
-            try(var socket=new ServerSocket(0)) {adminPort=socket.getLocalPort();storage=Files.createTempDirectory("banner-integration-");}
+            try {storage=Files.createTempDirectory("banner-integration-");}
             catch(java.io.IOException error) {throw new IllegalStateException(error);}
             TestPropertyValues.of("spring.datasource.url="+MYSQL.getJdbcUrl(),"spring.datasource.username="+MYSQL.getUsername(),
-                    "spring.datasource.password="+MYSQL.getPassword(),"moneysheet.banners.admin-port="+adminPort,"moneysheet.banners.storage-root="+storage).applyTo(context);
+                    "spring.datasource.password="+MYSQL.getPassword(),"moneysheet.banners.admin-port=0","moneysheet.banners.storage-root="+storage).applyTo(context);
         }
     }
     @Autowired MockMvc mvc;
@@ -212,5 +239,22 @@ class BannerIntegrationTest {
             var request=java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+adminPort+"/api/v1/admin/me")).GET().build();
             assertThat(client.send(request,java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
         }
+    }
+    @Test void imageLessDraftPutAndInvalidDeleteVersionReturnContractResponses() throws Exception {
+        var actor=user(true);var session=login(actor);var draft=service.create(actor.getId(),null,input(),null);long id=draft.id().value();
+        mvc.perform(internal(multipart("/api/v1/admin/banners/"+id).file(data(update(1L,"이미지 없는 초안",false)))
+                .with(r->{r.setMethod("PUT");return r;}).session(session).with(csrf())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.image").isEmpty()).andExpect(jsonPath("$.version").value(2));
+        mvc.perform(internal(delete("/api/v1/admin/banners/"+id).param("version","0").session(session).with(csrf())))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION"));
+        mvc.perform(internal(delete("/api/v1/admin/banners/"+id).param("version","2").session(session).with(csrf())))
+                .andExpect(status().isNoContent());
+    }
+    @Test void creationReplayAfterArchiveReturnsOriginalIdAndKeepsGeneralRead404() throws Exception {
+        var actor=user(true);String key=UUID.randomUUID().toString();var draft=service.create(actor.getId(),key,input(),null);
+        service.archive(actor.getId(),draft.id().value(),draft.version());
+        var replay=service.create(actor.getId(),key,input(),null);
+        assertThat(replay.id()).isEqualTo(draft.id());assertThat(replay.status()).isEqualTo("archived");
+        assertThatThrownBy(()->service.read(replay.id().value())).isInstanceOf(ApiException.class);
     }
 }
