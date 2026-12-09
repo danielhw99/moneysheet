@@ -47,6 +47,7 @@ public class SecurityConfiguration {
                             error instanceof CsrfException ? ErrorCode.CSRF_INVALID : ErrorCode.FORBIDDEN)))
                 .authorizeHttpRequests(authorize -> {
                     authorize.requestMatchers(org.springframework.http.HttpMethod.GET,"/internal/health").permitAll();
+                    authorize.requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/banners","/api/v1/banners/*/image").permitAll();
                     authorize.requestMatchers("/api/v1/auth/csrf", "/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/session", "/api/v1/auth/logout",
                         "/api/v1/auth/email-verifications", "/api/v1/auth/email-verifications/confirmation").permitAll();
                     if (environment.matchesProfiles("local")) {
