@@ -27,6 +27,10 @@ public class BannerRepository {
             +"FROM banners b LEFT JOIN banner_images i ON i.id=b.current_image_id ";
     private final JdbcTemplate jdbc;
     public BannerRepository(JdbcTemplate jdbc) {this.jdbc=jdbc;}
+    public void lockActor(long actor) {
+        if(jdbc.queryForList("SELECT id FROM users WHERE id=? FOR UPDATE",Long.class,actor).isEmpty())
+            throw new ApiException(ErrorCode.UNAUTHENTICATED);
+    }
     public void lock() {jdbc.queryForObject("SELECT id FROM banner_write_lock WHERE id=1 FOR UPDATE",Integer.class);}
     public Optional<Row> find(long id,boolean archived) {
         return jdbc.query(SELECT+"WHERE b.id=?"+(archived?"":" AND b.archived_at IS NULL"),this::row,id).stream().findFirst();

@@ -50,23 +50,25 @@ public class BannerService {
             long id=repository.create(input,now);
             if(image!=null) repository.attachDraftImage(id,saveImage(id,image,now));
             Detail result=detail(required(id,false)); audit(actor,"created",result,now);return result;
-        },id->detail(required(id,false)),result->result.id().value());
+        },id->detail(required(id,true)),result->result.id().value());
     }
     @Transactional
     public Detail save(long actor,long id,Update update,MultipartFile file) {
         Input input=policy.validate(update.input());
         var image=file==null?null:normalizer.normalize(file);
-        repository.lock(); Row row=required(id,false); version(row,update.version());
+        repository.lockActor(actor);repository.lock(); Row row=required(id,false); version(row,update.version());
         Instant now=clock.instant();
-        Long imageId=image==null?(row.image()==null?null:row.image().id()):saveImage(id,image,now);
+        Long imageId=null;
+        if(image!=null) imageId=saveImage(id,image,now);
+        else if(row.image()!=null) imageId=row.image().id();
         if(update.enabled()) publishing(id,input,imageId,image==null?row.image():null,image!=null);
         repository.update(row,input,update.enabled(),imageId,now);
         Detail result=detail(required(id,false));audit(actor,image==null?"updated":"updated.image",result,now);return result;
     }
     @Transactional
     public Detail visibility(long actor,long id,BannerDtos.Visibility update) {
-        repository.lock();Row row=required(id,false);version(row,update.version());
-        Input input=policy.validate(row.input());Instant now=clock.instant();
+        repository.lockActor(actor);repository.lock();Row row=required(id,false);version(row,update.version());
+        Input input=update.enabled()?policy.validate(row.input()):row.input();Instant now=clock.instant();
         Long imageId=row.image()==null?null:row.image().id();
         if(update.enabled()) publishing(id,input,imageId,row.image(),false);
         repository.update(row,input,update.enabled(),imageId,now);
@@ -74,7 +76,7 @@ public class BannerService {
     }
     @Transactional
     public void archive(long actor,long id,long expected) {
-        repository.lock();Row row=required(id,false);version(row,expected);Instant now=clock.instant();
+        repository.lockActor(actor);repository.lock();Row row=required(id,false);version(row,expected);Instant now=clock.instant();
         repository.archive(row,now);audit(actor,"archived",detail(required(id,true)),now);
     }
     @Transactional(readOnly=true)
@@ -96,8 +98,10 @@ public class BannerService {
         if(!properties.isEnabled()) return new BannerDtos.PublicList(List.of(),null);
         Instant now=clock.instant(),next=null;var items=new ArrayList<BannerDtos.PublicBanner>();
         for(Row row:repository.enabled()) {
-            if(!row.input().placements().contains(placement) || row.image()==null || !store.available(row.image().key(),row.image().checksum())) continue;
+            if(!row.input().placements().contains(placement) || row.image()==null) continue;
             Instant start=start(row.input()),end=end(row.input());
+            if(end!=null && !end.isAfter(now)) continue;
+            if(!store.available(row.image().key(),row.image().checksum())) continue;
             for(Instant boundary:new Instant[]{start,end}) if(boundary!=null && boundary.isAfter(now) && (next==null || boundary.isBefore(next))) next=boundary;
             if(BannerPolicy.live(row.enabled(),start,end,now)) items.add(new BannerDtos.PublicBanner(new ApiId(row.id()),row.input().title(),row.input().description(),
                     row.input().imageAlt(),row.input().kind(),"/api/v1/banners/"+row.id()+"/image",row.image().checksum(),row.input().target()));
@@ -130,15 +134,17 @@ public class BannerService {
         var others=repository.enabled();
         for(String placement:input.placements()) {
             var events=new TreeMap<Instant,Integer>();
-            interval(events,input);
-            for(Row row:others) if(row.id()!=id && row.input().placements().contains(placement)) interval(events,row.input());
+            interval(events,input,now);
+            for(Row row:others) if(row.id()!=id && row.input().placements().contains(placement)) interval(events,row.input(),now);
             int count=0;
             for(var event:events.entrySet()) {count+=event.getValue();if(count>10) throw new ApiException(ErrorCode.CONFLICT,"placements","같은 위치에 동시에 게시할 수 있는 배너는 10개까지예요.");}
         }
     }
-    private void interval(TreeMap<Instant,Integer> events,Input input) {
-        events.merge(start(input)==null?Instant.MIN:start(input),1,Integer::sum);
-        events.merge(end(input)==null?Instant.MAX:end(input),-1,Integer::sum);
+    private void interval(TreeMap<Instant,Integer> events,Input input,Instant now) {
+        Instant start=start(input),end=end(input);
+        if(end!=null && !end.isAfter(now)) return;
+        events.merge(start==null || start.isBefore(now)?now:start,1,Integer::sum);
+        events.merge(end==null?Instant.MAX:end,-1,Integer::sum);
     }
     private Detail detail(Row row) {
         Input i=row.input();Instant now=clock.instant();String status;
