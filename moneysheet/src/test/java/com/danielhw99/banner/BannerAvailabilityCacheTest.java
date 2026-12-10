@@ -32,12 +32,34 @@ class BannerAvailabilityCacheTest {
         assertThat(store.read(key,image.checksum())).containsExactly(image.bytes());
         verify(store,times(2)).read(key,image.checksum());
     }
-    @Test void missingChangedAndWrongChecksumAreNotHiddenByCache() throws Exception {
-        var store=store();var image=image();String key=store.write(image);Path path=directory.resolve(key);
-        assertThat(store.available(key,image.checksum())).isTrue();
+    @Test void wrongChecksumIsRejectedWithValidCachedImage() {
+        var store=store();var image=image();String key=store.write(image);
+        assertCached(store,key,image.checksum());
         assertThat(store.available(key,"a".repeat(64))).isFalse();
-        Files.write(path,new byte[]{3,2,1});Files.setLastModifiedTime(path,FileTime.fromMillis(System.currentTimeMillis()+5000));
+    }
+    @Test void sameSizeFileChangeInvalidatesValidCacheWithinTtl() throws Exception {
+        var store=store();var image=image();String key=store.write(image);Path path=directory.resolve(key);
+        long started=System.nanoTime();assertCached(store,key,image.checksum());
+        long size=Files.size(path);var modified=Files.getLastModifiedTime(path);
+        Files.write(path,new byte[]{3,2,1});
+        Files.setLastModifiedTime(path,FileTime.fromMillis(modified.toMillis()+5000));
+        assertThat(Files.size(path)).isEqualTo(size);
+        assertThat(Files.getLastModifiedTime(path)).isNotEqualTo(modified);
         assertThat(store.available(key,image.checksum())).isFalse();
-        Files.delete(path);assertThat(store.available(key,image.checksum())).isFalse();
+        assertThat(System.nanoTime()-started).isLessThan(10_000_000_000L);
+        verify(store,times(2)).read(key,image.checksum());
+    }
+    @Test void missingFileInvalidatesValidCacheWithinTtl() throws Exception {
+        var store=store();var image=image();String key=store.write(image);
+        long started=System.nanoTime();assertCached(store,key,image.checksum());
+        Files.delete(directory.resolve(key));
+        assertThat(store.available(key,image.checksum())).isFalse();
+        assertThat(System.nanoTime()-started).isLessThan(10_000_000_000L);
+        verify(store,times(1)).read(key,image.checksum());
+    }
+    private void assertCached(BannerImageStore store,String key,String checksum) {
+        assertThat(store.available(key,checksum)).isTrue();
+        assertThat(store.available(key,checksum)).isTrue();
+        verify(store,times(1)).read(key,checksum);
     }
 }
