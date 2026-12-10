@@ -59,6 +59,7 @@ public class SecurityConfiguration {
         http.addFilterAfter(new AccountSessionFilter(users), SessionExpiryFilter.class);
         http.addFilterAfter(new RememberSessionFilter(remember), AccountSessionFilter.class);
         http.addFilterAfter(new AuthRateLimitFilter(limiter,errors), CsrfFilter.class);
+        http.addFilterAfter(new com.danielhw99.banner.security.BannerReadRateLimitFilter(clock,errors), AuthRateLimitFilter.class);
         return http.build();
     }
 }
