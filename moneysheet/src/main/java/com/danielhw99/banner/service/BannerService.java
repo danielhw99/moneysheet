@@ -45,7 +45,7 @@ public class BannerService {
         Input input=policy.validate(data);
         var image=file==null?null:normalizer.normalize(file);
         // Existing receipt storage is month-partitioned. This fixed technical scope is not a financial month.
-        return writes.execute(actor,key,"banners",YearMonth.of(2000,1),Map.of("data",input,"fileSha256",image==null?"":image.sourceChecksum()),()->{
+        return writes.execute(actor,key,"banners",YearMonth.of(2000,1),Map.of("data",creationData(input),"fileSha256",image==null?"":image.sourceChecksum()),()->{
             repository.lock(); Instant now=clock.instant();
             long id=repository.create(input,now);
             if(image!=null) repository.attachDraftImage(id,saveImage(id,image,now));
@@ -104,7 +104,7 @@ public class BannerService {
             if(!store.available(row.image().key(),row.image().checksum())) continue;
             for(Instant boundary:new Instant[]{start,end}) if(boundary!=null && boundary.isAfter(now) && (next==null || boundary.isBefore(next))) next=boundary;
             if(BannerPolicy.live(row.enabled(),start,end,now)) items.add(new BannerDtos.PublicBanner(new ApiId(row.id()),row.input().title(),row.input().description(),
-                    row.input().imageAlt(),row.input().kind(),"/api/v1/banners/"+row.id()+"/image",row.image().checksum(),row.input().target()));
+                    row.input().imageAlt(),row.input().kind(),"/api/v1/banners/"+row.id()+"/image",row.image().checksum(),row.input().target(),row.input().backgroundColor()));
         }
         return new BannerDtos.PublicList(items,next);
     }
@@ -155,7 +155,12 @@ public class BannerService {
         else status="live";
         var image=row.image();
         return new Detail(new ApiId(row.id()),row.version(),i.title(),i.description(),i.imageAlt(),i.kind(),i.placements(),i.displayOrder(),row.enabled(),start(i),end(i),i.target(),
-                image==null?null:new BannerDtos.Image(new ApiId(image.id()),"/api/v1/admin/banners/"+row.id()+"/image",image.mime(),image.length(),image.width(),image.height(),image.checksum()),status,row.createdAt(),row.updatedAt());
+                image==null?null:new BannerDtos.Image(new ApiId(image.id()),"/api/v1/admin/banners/"+row.id()+"/image",image.mime(),image.length(),image.width(),image.height(),image.checksum()),status,row.createdAt(),row.updatedAt(),i.backgroundColor());
+    }
+    Object creationData(Input input) {
+        var data=(tools.jackson.databind.node.ObjectNode) mapper.valueToTree(input);
+        if(BannerDtos.DEFAULT_BACKGROUND_COLOR.equals(input.backgroundColor())) data.remove("backgroundColor");
+        return data;
     }
     private void audit(long actor,String action,Detail result,Instant now) {repository.audit(result.id().value(),actor,action,result.version(),mapper.writeValueAsString(result),now);}
     private Row required(long id,boolean archived) {return repository.find(id,archived).orElseThrow(()->new ApiException(ErrorCode.NOT_FOUND));}

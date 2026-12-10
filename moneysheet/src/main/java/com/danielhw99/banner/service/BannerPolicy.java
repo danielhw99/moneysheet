@@ -42,8 +42,13 @@ public class BannerPolicy {
             case "external" -> target.screen()==null && target.version()==null && external(target.url());
             default -> false;
         };
-        if(!valid || ("advertisement".equals(input.kind()) != "external".equals(target.type()))) throw invalid("target");
-        return new Input(title,description,alt,input.kind(),input.placements().stream().sorted().toList(),input.displayOrder(),start,end,target);
+        if(!valid || ("advertisement".equals(input.kind()) && !"external".equals(target.type()))) throw invalid("target");
+        return new Input(title,description,alt,input.kind(),input.placements().stream().sorted().toList(),input.displayOrder(),start,end,target,color(input.backgroundColor()));
+    }
+    private String color(String value) {
+        if(value==null) return com.danielhw99.banner.api.BannerDtos.DEFAULT_BACKGROUND_COLOR;
+        if(!value.matches("#[0-9a-fA-F]{6}")) throw invalid("backgroundColor");
+        return value.toLowerCase(Locale.ROOT);
     }
     private boolean external(String value) {
         if(value==null || value.length()>2048 || value.chars().anyMatch(Character::isWhitespace)) return false;
