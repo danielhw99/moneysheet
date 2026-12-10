@@ -1,0 +1,7 @@
+# Public banner read protection
+
+GET and automatic HEAD requests to `/api/v1/banners` and `/api/v1/banners/{id}/image` share bounded in-process limits: 120 requests per client per60-second fixed window,60 requests globally per1-second fixed window, and4096 active client keys. Expired keys can be reclaimed; a full live table rejects new clients. Responses use the existing429 RATE_LIMITED envelope and Retry-After. These initial technical limits protect optional banners; financial/authentication/administrator routes retain their own policies. These limits are per JVM and are not a distributed DDoS service. The reverse proxy must sanitize forwarded client addresses; the filter uses request.getRemoteAddr(), not user-supplied headers.
+
+Availability checks cache only successful SHA256 verification for at most10 seconds and512 files. Every hit still verifies expected checksum, regular-file metadata, size, modification time and file identity. Deleted/replaced/changed files invalidate the cache. Actual image responses always read and hash the file, including before304. Application UUID files remain immutable. Tampering that deliberately preserves metadata may remain in a list until the10-second cache expires, but actual image bytes are never served from this cache.
+
+No database schema change, added dependency or Redis is required. Tests use synthetic local files and clocks, never an application database. Integration through the production proxy and tuning from real traffic remain separate deployment checks.
