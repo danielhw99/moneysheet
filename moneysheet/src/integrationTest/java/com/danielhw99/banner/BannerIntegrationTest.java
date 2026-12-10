@@ -130,6 +130,22 @@ class BannerIntegrationTest {
         // This initializer owns a disposable Testcontainers DB, never a development/production database.
         jdbc.update("UPDATE banners SET enabled=b'0'");
     }
+    @Test void colorPersistsThroughEditingPublicationAuditAndLegacyReplay() throws Exception {
+        var actor=user(true);var i=input();String key=UUID.randomUUID().toString();
+        var draft=service.create(actor.getId(),key,i,null);
+        assertThat(draft.backgroundColor()).isEqualTo("#fff4df");
+        var legacy=(tools.jackson.databind.node.ObjectNode)json.valueToTree(new com.danielhw99.banner.service.BannerPolicy(new BannerProperties()).validate(i));legacy.remove("backgroundColor");
+        var canonical=new java.util.TreeMap<String,Object>();canonical.put("data",legacy);canonical.put("fileSha256","");
+        var expected=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(canonical)));
+        assertThat(jdbc.queryForObject("SELECT request_hash FROM write_requests WHERE user_id=? AND request_key=?",String.class,actor.getId(),key)).isEqualTo(expected);
+        assertThat(service.create(actor.getId(),key,i,null).id()).isEqualTo(draft.id());
+        var saved=service.save(actor.getId(),draft.id().value(),new Update(draft.version(),false,i.title(),i.description(),i.imageAlt(),i.kind(),i.placements(),i.displayOrder(),null,null,i.target(),"#AABBCC"),image(Color.BLUE));
+        assertThat(service.read(draft.id().value()).backgroundColor()).isEqualTo("#aabbcc");
+        service.visibility(actor.getId(),draft.id().value(),new BannerDtos.Visibility(saved.version(),true));
+        mvc.perform(get("/api/v1/banners").param("placement","home")).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].backgroundColor").value("#aabbcc"));
+        assertThat(json.readTree(service.changes(draft.id().value(),null,20).items().getFirst().snapshot()).get("backgroundColor").asString()).isEqualTo("#aabbcc");
+        assertThatThrownBy(()->jdbc.update("UPDATE banners SET background_color='invalid' WHERE id=?",draft.id().value())).isInstanceOf(org.springframework.dao.DataAccessException.class).hasRootCauseInstanceOf(java.sql.SQLException.class).hasMessageContaining("ck_banner_background_color");
+    }
     @Test void publicReadButAdminRequiresInternalPortRoleAndCsrf() throws Exception {
         mvc.perform(get("/api/v1/banners").param("placement","home")).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"));
         mvc.perform(get("/api/v1/banners").param("placement","other")).andExpect(status().isBadRequest());

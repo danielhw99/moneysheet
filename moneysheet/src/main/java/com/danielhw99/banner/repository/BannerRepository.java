@@ -43,9 +43,9 @@ public class BannerRepository {
         return jdbc.query(SELECT+"WHERE b.enabled=b'1' AND b.archived_at IS NULL ORDER BY b.display_order,b.id",this::row);
     }
     public long create(Input input,Instant now) {
-        long id=insert("INSERT INTO banners(title,description,image_alt,kind,target_type,target_value,display_order,starts_at,ends_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        long id=insert("INSERT INTO banners(title,description,image_alt,kind,target_type,target_value,display_order,starts_at,ends_at,created_at,updated_at,background_color) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 input.title(),input.description(),input.imageAlt(),input.kind(),input.target().type(),targetValue(input.target()),
-                input.displayOrder(),time(input.startsAt()==null?null:input.startsAt().toInstant()),time(input.endsAt()==null?null:input.endsAt().toInstant()),time(now),time(now));
+                input.displayOrder(),time(input.startsAt()==null?null:input.startsAt().toInstant()),time(input.endsAt()==null?null:input.endsAt().toInstant()),time(now),time(now),input.backgroundColor());
         placements(id,input.placements()); return id;
     }
     public long addImage(long id,String key,Normalized image,Instant now) {
@@ -55,10 +55,10 @@ public class BannerRepository {
     public void attachDraftImage(long id,long image) {jdbc.update("UPDATE banners SET current_image_id=? WHERE id=?",image,id);}
     public void update(Row previous,Input input,boolean enabled,Long image,Instant now) {
         int changed=jdbc.update("UPDATE banners SET version=version+1,title=?,description=?,image_alt=?,kind=?,target_type=?,target_value=?,display_order=?,"
-                +"enabled=?,starts_at=?,ends_at=?,current_image_id=?,first_enabled_at=CASE WHEN ? AND first_enabled_at IS NULL THEN ? ELSE first_enabled_at END,updated_at=? "
+                +"enabled=?,starts_at=?,ends_at=?,current_image_id=?,first_enabled_at=CASE WHEN ? AND first_enabled_at IS NULL THEN ? ELSE first_enabled_at END,updated_at=?,background_color=? "
                 +"WHERE id=? AND version=? AND archived_at IS NULL",
                 input.title(),input.description(),input.imageAlt(),input.kind(),input.target().type(),targetValue(input.target()),input.displayOrder(),enabled,
-                time(input.startsAt()==null?null:input.startsAt().toInstant()),time(input.endsAt()==null?null:input.endsAt().toInstant()),image,enabled,time(now),time(now),previous.id(),previous.version());
+                time(input.startsAt()==null?null:input.startsAt().toInstant()),time(input.endsAt()==null?null:input.endsAt().toInstant()),image,enabled,time(now),time(now),input.backgroundColor(),previous.id(),previous.version());
         if(changed!=1) throw new ApiException(ErrorCode.CONFLICT);
         placements(previous.id(),input.placements());
     }
@@ -84,7 +84,7 @@ public class BannerRepository {
         long id=r.getLong("id");
         var input=new Input(r.getString("title"),r.getString("description"),r.getString("image_alt"),r.getString("kind"),
                 jdbc.queryForList("SELECT placement FROM banner_placements WHERE banner_id=? ORDER BY placement",String.class,id),r.getInt("display_order"),
-                start==null?null:start.atOffset(ZoneOffset.UTC),end==null?null:end.atOffset(ZoneOffset.UTC),target);
+                start==null?null:start.atOffset(ZoneOffset.UTC),end==null?null:end.atOffset(ZoneOffset.UTC),target,r.getString("background_color"));
         Long imageId=(Long)r.getObject("image_id");
         Image image=imageId==null?null:new Image(imageId,r.getString("storage_key"),r.getString("mime"),r.getInt("byte_length"),r.getInt("width"),r.getInt("height"),r.getString("checksum"));
         return new Row(id,r.getLong("version"),input,r.getBoolean("enabled"),instant(r,"first_enabled_at"),instant(r,"archived_at"),image,instant(r,"created_at"),instant(r,"updated_at"));
