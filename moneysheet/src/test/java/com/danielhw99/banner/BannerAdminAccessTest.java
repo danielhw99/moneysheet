@@ -48,4 +48,11 @@ class BannerAdminAccessTest {
         when(memberships.isActive(1L)).thenReturn(false);
         assertThatThrownBy(() -> access.require(request, principal)).isInstanceOf(ApiException.class);
     }
+    @Test void googleAuthenticatedSessionCannotUseInternalAdministration() {
+        var properties=new BannerProperties();properties.setEnabled(true);properties.setAdminPort(18081);
+        var memberships=mock(AdminMembershipRepository.class);when(memberships.isActive(1L)).thenReturn(true);
+        var request=new MockHttpServletRequest();request.setLocalPort(18081);
+        request.getSession().setAttribute(com.danielhw99.auth.controller.AuthController.AUTHENTICATION_METHOD,"google");
+        assertThatThrownBy(()->new BannerAdminAccess(properties,memberships).require(request,new AuthPrincipal(1L,"operator@example.invalid","operator"))).isInstanceOf(ApiException.class);
+    }
 }

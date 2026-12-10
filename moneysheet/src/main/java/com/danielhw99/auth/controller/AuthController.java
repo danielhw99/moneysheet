@@ -75,10 +75,16 @@ public class AuthController {
         return establish(remember.restore(rememberCookies.read(request)),request,response);
     }
 
+    public static final String AUTHENTICATION_METHOD = AuthController.class.getName()+".method";
+    public Profile establishGoogle(com.danielhw99.auth.security.AuthPrincipal principal,boolean rememberMe,HttpServletRequest request,HttpServletResponse response) {
+        var result=establish(remember.login(principal,rememberMe,rememberCookies.read(request)),request,response);
+        request.getSession().setAttribute(AUTHENTICATION_METHOD,"google");return result;
+    }
     private Profile establish(com.danielhw99.auth.remember.RememberGrant grant,HttpServletRequest request,HttpServletResponse response) {
         var principal=grant.principal();
         var session=request.getSession();
         request.changeSessionId();
+        session.setAttribute(AUTHENTICATION_METHOD,"password");
         csrfTokens.saveToken(null,request,response);
         session.setAttribute(SessionExpiryFilter.LOGIN_AT,clock.instant());
         session.setAttribute(SessionExpiryFilter.LAST_SEEN,clock.instant());
