@@ -132,4 +132,35 @@ class AuthMvcTest {
    .andExpect(jsonPath("$.fieldErrors[*].field",org.hamcrest.Matchers.hasItems("termsVersion","termsAgreed","ageConfirmed")));
   verifyNoInteractions(signup);
  }
+
+ @Test void signupCreatesPasswordSessionAndRotatesCsrfWithoutMintingRememberProof() throws Exception {
+  var principal=new com.danielhw99.auth.security.AuthPrincipal(7L,"new@example.com","New User");
+  when(signup.signup(any())).thenReturn(principal.profile());when(login.authenticate(any())).thenReturn(principal);
+  when(remember.login(any(),eq(false),any())).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,null,null));
+  var user=new com.danielhw99.user.entity.User("new@example.com","new@example.com","New User","hash","2026-12-01",java.time.LocalDateTime.now());
+  org.springframework.test.util.ReflectionTestUtils.setField(user,"id",7L);user.verifyEmail();when(users.findById(7L)).thenReturn(java.util.Optional.of(user));
+  var before=mvc.perform(get("/api/v1/auth/csrf")).andReturn();
+  var session=(org.springframework.mock.web.MockHttpSession)before.getRequest().getSession(false);String oldId=session.getId();
+  String token=tools.jackson.databind.json.JsonMapper.builder().build().readTree(before.getResponse().getContentAsString()).get("token").asText();
+  mvc.perform(post("/api/v1/auth/signup").session(session).header("X-CSRF-TOKEN",token).cookie(new jakarta.servlet.http.Cookie("MS_REMEMBER","old-browser-proof"))
+    .contentType("application/json").content(validSignup()))
+   .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value("7")).andExpect(jsonPath("$.email").value("new@example.com"));
+  org.assertj.core.api.Assertions.assertThat(session.getId()).isNotEqualTo(oldId);
+  org.assertj.core.api.Assertions.assertThat(session.getAttribute(AuthController.AUTHENTICATION_METHOD)).isEqualTo("password");
+  org.assertj.core.api.Assertions.assertThat(session.getAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LOGIN_AT)).isNotNull();
+  org.assertj.core.api.Assertions.assertThat(session.getAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LAST_SEEN)).isNotNull();
+  verify(login).authenticate(new com.danielhw99.auth.dto.LoginInput("new@example.com","valid password!",false));
+  verify(remember).login(principal,false,"old-browser-proof");
+  mvc.perform(get("/api/v1/me").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.id").value("7"));
+  mvc.perform(post("/api/v1/auth/logout").session(session).header("X-CSRF-TOKEN",token)).andExpect(status().isForbidden());
+  var fresh=mvc.perform(get("/api/v1/auth/csrf").session(session)).andReturn();
+  String freshToken=tools.jackson.databind.json.JsonMapper.builder().build().readTree(fresh.getResponse().getContentAsString()).get("token").asText();
+  org.assertj.core.api.Assertions.assertThat(freshToken).isNotEqualTo(token);
+ }
+ private static String validSignup(){return """
+  {"email":"new@example.com","nickname":"New User","password":"valid password!",
+   "privacyPolicyVersion":"2026-12-01","privacyAgreed":true,
+   "termsVersion":"2026-12-01","termsAgreed":true,"ageConfirmed":true,
+   "verificationToken":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+  """;}
 }
