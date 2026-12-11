@@ -30,7 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class EmailChangeService {
+ @io.swagger.v3.oas.annotations.media.Schema(name="EmailChangeSent")
  public record Sent(String challengeId,Instant expiresAt,int resendAfterSeconds) { }
+ @io.swagger.v3.oas.annotations.media.Schema(name="EmailChangeVerified")
  public record Verified(String verificationToken,Instant expiresAt) {@Override public String toString(){return "Verified[REDACTED]";}}
  private final UserRepository users;
  private final EmailChangeRepository rows;

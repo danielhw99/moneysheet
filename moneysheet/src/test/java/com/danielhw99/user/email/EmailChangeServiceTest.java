@@ -1,7 +1,18 @@
 package com.danielhw99.user.email;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.startsWith;
 import com.danielhw99.auth.google.GoogleAccountService;
 import com.danielhw99.auth.google.GoogleIdentity;
 import com.danielhw99.auth.remember.RememberLoginService;
@@ -11,7 +22,11 @@ import com.danielhw99.common.error.ApiException;
 import com.danielhw99.common.error.ErrorCode;
 import com.danielhw99.user.entity.User;
 import com.danielhw99.user.repository.UserRepository;
-import java.time.*;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,5 +82,9 @@ class EmailChangeServiceTest {
  @Test void mailFailureDoesNotReturnProviderSecrets(){doThrow(new IllegalStateException("smtp secret")).when(mail).verification(any(),any());assertThatThrownBy(()->service.request(principal,"new@example.com","current",null)).isInstanceOf(ApiException.class).hasMessageNotContaining("smtp secret");}
  @Test void googleOnlyRequiresFreshLinkedIdentity(){ReflectionTestUtils.setField(user,"passwordHash",null);assertThatThrownBy(()->service.request(principal,"new@example.com",null,null)).isInstanceOf(ApiException.class);verifyNoInteractions(mail);}
  @Test void consumedOrMissingProofCannotChange(){proof();assertThatThrownBy(()->service.change(principal,"new@example.com",null)).isInstanceOf(ApiException.class);row.consumed=true;assertThatThrownBy(()->service.change(principal,"new@example.com","a".repeat(43))).isInstanceOf(ApiException.class);}
+ @Test void googleOnlyRequestRechecksCurrentLink(){ReflectionTestUtils.setField(user,"passwordHash",null);var identity=new GoogleIdentity("subject","google@example.com",true);service.request(principal,"new@example.com",null,identity);verify(google).reauthenticate(7L,0,identity);verify(mail).verification(eq("new@example.com"),any());}
+ @Test void unlinkDuringReauthenticationCannotSend(){ReflectionTestUtils.setField(user,"passwordHash",null);var identity=new GoogleIdentity("subject","google@example.com",true);when(google.reauthenticate(7L,0,identity)).thenThrow(new ApiException(ErrorCode.INVALID_CREDENTIALS));assertThatThrownBy(()->service.request(principal,"new@example.com",null,identity)).isInstanceOf(ApiException.class);verifyNoInteractions(mail);}
+ @Test void uniqueConstraintRaceIsTranslatedBeforeRevocation(){var proof=proof();doThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate",new java.sql.SQLException("Duplicate entry for key 'users.uq_users_email'","23000",1062))).when(users).flush();assertThatThrownBy(()->service.change(principal,"new@example.com",proof.verificationToken())).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getErrorCode()).isEqualTo(ErrorCode.EMAIL_ALREADY_EXISTS));assertThat(row.consumed).isFalse();verifyNoInteractions(remember,notifications);}
+ @Test void guessedCodesDoNotAppearInRecordToString(){assertThat(new EmailChangeInputs.Request("new@example.com","secret").toString()).doesNotContain("secret","example.com");assertThat(new EmailChangeInputs.Confirmation("challenge","123456").toString()).doesNotContain("123456");}
  static class MutableClock extends Clock {Instant value=Instant.parse("2026-12-11T00:00:00Z");void seconds(long n){value=value.plusSeconds(n);}public ZoneId getZone(){return ZoneOffset.UTC;}public Clock withZone(ZoneId zone){return this;}public Instant instant(){return value;}}
 }

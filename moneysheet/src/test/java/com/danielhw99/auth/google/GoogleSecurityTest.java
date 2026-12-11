@@ -134,4 +134,17 @@ class GoogleSecurityTest {
   mvc.perform(get("/api/v1/auth/google/callback").session(session).param("error","access_denied").param("state",state)).andExpect(status().is3xxRedirection());
   assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isSameAs(saved);assertThat(flows.result(session,false).status()).isEqualTo("error");
  }
+ @Test void emailChangeSuccessProducesSeparateProofWithoutReplacingLogin()throws Exception{
+  var session=applicationSession();Object saved=session.getAttribute("SPRING_SECURITY_CONTEXT");flows.begin(session,"email_change",7L,0,false);var flow=flows.flow(session,false);
+  var request=new org.springframework.mock.web.MockHttpServletRequest(context.getServletContext());request.setSession(session);request.setAttribute(GoogleFlowStore.CALLBACK_FLOW,flow);
+  var response=new org.springframework.mock.web.MockHttpServletResponse();
+  var oidc=new org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser(java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER")),new org.springframework.security.oauth2.core.oidc.OidcIdToken("synthetic",java.time.Instant.now(),java.time.Instant.now().plusSeconds(300),java.util.Map.of("sub","subject","email","person@gmail.com","email_verified",true)));
+  var auth=org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(oidc,null,oidc.getAuthorities());
+  org.mockito.Mockito.when(context.getBean(GoogleAccountService.class).reauthenticate(org.mockito.ArgumentMatchers.eq(7L),org.mockito.ArgumentMatchers.eq(0L),org.mockito.ArgumentMatchers.any())).thenReturn(new com.danielhw99.auth.security.AuthPrincipal(7L,"existing@gmail.com","Existing",0));
+  var chain=context.getBean(org.springframework.security.web.FilterChainProxy.class);
+  var filter=chain.getFilterChains().stream().flatMap(c->c.getFilters().stream()).filter(f->f instanceof org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter).findFirst().orElseThrow();
+  var handler=(org.springframework.security.web.authentication.AuthenticationSuccessHandler)org.springframework.test.util.ReflectionTestUtils.getField(filter,"successHandler");
+  try{handler.onAuthenticationSuccess(request,response,auth);assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isSameAs(saved);assertThat(flows.result(session,false).status()).isEqualTo("email_change_verified");assertThat(flows.result(session,false).owner()).isEqualTo(7L);}
+  finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+ }
 }

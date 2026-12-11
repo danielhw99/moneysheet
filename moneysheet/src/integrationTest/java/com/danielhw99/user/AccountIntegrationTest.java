@@ -29,7 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.mysql.MySQLContainer;
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","server.servlet.session.cookie.secure=false"})
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"moneysheet.email-change.notifications.enabled=false","moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","server.servlet.session.cookie.secure=false"})
 @AutoConfigureMockMvc
 @org.springframework.context.annotation.Import(com.danielhw99.auth.VerificationTestSupport.class)
 @ContextConfiguration(initializers=AccountIntegrationTest.Database.class)
@@ -38,6 +38,11 @@ class AccountIntegrationTest {
  .withCreateContainerCmdModifier(command->command.getHostConfig().withPortBindings(new com.github.dockerjava.api.model.PortBinding(com.github.dockerjava.api.model.Ports.Binding.bindIp("127.0.0.1"),com.github.dockerjava.api.model.ExposedPort.tcp(3306))));
  static class Database implements ApplicationContextInitializer<ConfigurableApplicationContext>{public void initialize(ConfigurableApplicationContext c){MYSQL.start();Flyway.configure().dataSource(MYSQL.getJdbcUrl(),MYSQL.getUsername(),MYSQL.getPassword()).cleanDisabled(true).createSchemas(false).load().migrate();TestPropertyValues.of("spring.datasource.url="+MYSQL.getJdbcUrl(),"spring.datasource.username="+MYSQL.getUsername(),"spring.datasource.password="+MYSQL.getPassword(),"spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver").applyTo(c);}}
  @Autowired MockMvc mvc;@Autowired SignupService signup;@Autowired AccountService accounts;@Autowired UserRepository users;@Autowired JdbcTemplate jdbc;@Autowired PlatformTransactionManager tm;@Autowired TransactionService transactions;@Autowired CategoryService categories;
+ @Autowired com.danielhw99.user.email.EmailChangeService emailChanges;
+ @Autowired com.danielhw99.auth.remember.RememberLoginService remember;
+ @org.springframework.test.context.bean.override.mockito.MockitoBean com.danielhw99.user.email.EmailChangeMailSender emailChangeMail;
+ final java.util.Map<String,String> changeCodes=new java.util.concurrent.ConcurrentHashMap<>();
+ @org.junit.jupiter.api.BeforeEach void changeMailbox(){org.mockito.Mockito.doAnswer(i->{changeCodes.put(i.getArgument(0),i.getArgument(1));return null;}).when(emailChangeMail).verification(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString());}
  static final String PASSWORD="account secret pass!";
  @Autowired com.danielhw99.auth.email.EmailVerificationService verification;
  @Autowired com.danielhw99.auth.VerificationTestSupport.Mailbox mailbox;
@@ -199,4 +204,43 @@ class AccountIntegrationTest {
    try(var connection=java.sql.DriverManager.getConnection(MYSQL.getJdbcUrl(),"root",MYSQL.getPassword());var statement=connection.createStatement()){statement.execute("DROP DATABASE "+schema);}
   }
  }
+ com.danielhw99.auth.security.AuthPrincipal principal(long id){return com.danielhw99.auth.security.AuthPrincipal.from(users.findById(id).orElseThrow());}
+ String emailChangeProof(long id,String email){var p=principal(id);var sent=emailChanges.request(p,email,PASSWORD,null);return emailChanges.confirm(p,sent.challengeId(),changeCodes.get(email)).verificationToken();}
+ @Test void emailChangeLogsOutEveryDeviceAndPreservesBusinessAndGoogleData()throws Exception{
+  long id=account();long budget=seed(id);var a=login(id,PASSWORD);var b=login(id,PASSWORD);var before=users.findById(id).orElseThrow();String previous=before.getEmail();
+  jdbc.update("INSERT INTO google_accounts(user_id,subject,email,created_at,updated_at) VALUES (?,?,?,NOW(6),NOW(6))",id,"subject-"+id,"provider@example.com");
+  remember.login(principal(id),true,null);assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM remember_login_tokens WHERE user_id=? AND revoked_at IS NULL",Long.class,id)).isEqualTo(1);
+  String next=UUID.randomUUID()+"@example.com";String proof=emailChangeProof(id,next);
+  mvc.perform(put("/api/v1/me/email").session(a).with(csrf()).contentType("application/json").content("{\"newEmail\":\""+next+"\",\"verificationToken\":\""+proof+"\"}")).andExpect(status().isNoContent()).andExpect(header().stringValues("Set-Cookie",org.hamcrest.Matchers.hasItem(org.hamcrest.Matchers.containsString("Max-Age=0"))));
+  assertThat(a.isInvalid()).isTrue();mvc.perform(get("/api/v1/me").session(b)).andExpect(status().isUnauthorized());assertThat(b.isInvalid()).isTrue();
+  var after=users.findById(id).orElseThrow();assertThat(after.getEmail()).isEqualTo(next);assertThat(after.getId()).isEqualTo(id);assertThat(after.getNickname()).isEqualTo(before.getNickname());assertThat(after.getPasswordHash()).isEqualTo(before.getPasswordHash());assertThat(after.getSessionVersion()).isEqualTo(before.getSessionVersion()+1);
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM remember_login_tokens WHERE user_id=? AND revoked_at IS NULL",Long.class,id)).isZero();
+  assertThat(jdbc.queryForObject("SELECT email FROM google_accounts WHERE user_id=?",String.class,id)).isEqualTo("provider@example.com");
+  assertThat(jdbc.queryForObject("SELECT subject FROM google_accounts WHERE user_id=?",String.class,id)).isEqualTo("subject-"+id);
+  for(String table:new String[]{"main_transactions","money_memos","monthly_cash_flows","fixed_budget_items"})assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM "+table+" WHERE monthly_budget_id=?",Long.class,budget)).isEqualTo(1);
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fixed_payments p JOIN fixed_budget_items i ON p.fixed_budget_item_id=i.id WHERE i.monthly_budget_id=?",Long.class,budget)).isEqualTo(1);
+  assertThat(jdbc.queryForList("SELECT recipient FROM email_change_notifications WHERE user_id=?",String.class,id)).containsExactlyInAnyOrder(previous,next);
+  mvc.perform(get("/api/v1/me").session(login(id,PASSWORD))).andExpect(status().isOk()).andExpect(jsonPath("$.email").value(next));
+ }
+ @Test void duplicateEmailRaceLeavesLosingAccountAndProofUnchanged()throws Exception{
+  long first=account(),second=account();String email=UUID.randomUUID()+"@example.com";String firstOld=users.findById(first).orElseThrow().getEmail(),secondOld=users.findById(second).orElseThrow().getEmail();
+  var one=principal(first);var two=principal(second);String firstProof=emailChangeProof(first,email),secondProof=emailChangeProof(second,email);var start=new CountDownLatch(1);
+  try(var executor=Executors.newFixedThreadPool(2)){
+   var a=executor.submit(()->{start.await();try{emailChanges.change(one,email,firstProof);return "ok";}catch(ApiException e){return e.getErrorCode().name();}});
+   var b=executor.submit(()->{start.await();try{emailChanges.change(two,email,secondProof);return "ok";}catch(ApiException e){return e.getErrorCode().name();}});start.countDown();
+   assertThat(List.of(a.get(30,TimeUnit.SECONDS),b.get(30,TimeUnit.SECONDS))).containsExactlyInAnyOrder("ok","EMAIL_ALREADY_EXISTS");
+  }
+  long loser=users.findById(first).orElseThrow().getEmail().equals(email)?second:first;
+  assertThat(users.findById(loser).orElseThrow().getEmail()).isEqualTo(loser==first?firstOld:secondOld);assertThat(users.findById(loser).orElseThrow().getSessionVersion()).isZero();
+  assertThat(jdbc.queryForObject("SELECT consumed FROM email_change_verifications WHERE user_id=?",Boolean.class,loser)).isFalse();assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM email_change_notifications WHERE user_id=?",Long.class,loser)).isZero();
+ }
+ @Test void notificationWriteFailureRollsBackAddressProofAndSessionRevocation(){
+  long id=account();var p=principal(id);String email=UUID.randomUUID()+"@example.com";String proof=emailChangeProof(id,email);remember.login(p,true,null);
+  jdbc.execute("CREATE TRIGGER email_notice_blocker BEFORE INSERT ON email_change_notifications FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test failure'");
+  try{assertThatThrownBy(()->emailChanges.change(p,email,proof)).isInstanceOf(RuntimeException.class);}
+  finally{jdbc.execute("DROP TRIGGER email_notice_blocker");}
+  assertThat(users.findById(id).orElseThrow().getEmail()).isEqualTo(p.email());assertThat(users.findById(id).orElseThrow().getSessionVersion()).isZero();assertThat(jdbc.queryForObject("SELECT consumed FROM email_change_verifications WHERE user_id=?",Boolean.class,id)).isFalse();assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM remember_login_tokens WHERE user_id=? AND revoked_at IS NULL",Long.class,id)).isEqualTo(1);
+  emailChanges.change(p,email,proof);assertThat(users.findById(id).orElseThrow().getEmail()).isEqualTo(email);
+ }
+ @Test void wrongEmailCodeAttemptsCommitDespiteValidationError(){long id=account();var p=principal(id);var sent=emailChanges.request(p,UUID.randomUUID()+"@example.com",PASSWORD,null);assertThatThrownBy(()->emailChanges.confirm(p,sent.challengeId(),"wrong")).isInstanceOf(ApiException.class);assertThat(jdbc.queryForObject("SELECT attempts FROM email_change_verifications WHERE user_id=?",Integer.class,id)).isEqualTo(1);}
 }
