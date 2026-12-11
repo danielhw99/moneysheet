@@ -57,7 +57,11 @@ public class AuthController {
     @PostMapping("/signup")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary="회원가입", description="동일 이메일의 인증 성공 증명 verificationToken이 필수이며 한 번만 소비합니다. 성공 후 자동 로그인하지 않습니다. 이용약관 termsVersion과 개인정보처리방침 privacyPolicyVersion은 각각 2026-12-01입니다. termsAgreed, privacyAgreed, ageConfirmed는 모두 true여야 합니다. ageConfirmed는 만 14세 이상이라는 자기 확인이며 나이 인증이나 생년월일 수집이 아닙니다. 필수 확인 누락/거짓값 또는 문서 버전 불일치는 400 VALIDATION과 해당 필드 오류로 거부되며 인증 증명을 소비하지 않습니다.")
-    public Profile signup(@Valid @RequestBody SignupInput input) { return signup.signup(input); }
+    public Profile signup(@Valid @RequestBody SignupInput input, HttpServletRequest request, HttpServletResponse response) {
+        signup.signup(input);
+        // Reuse password verification, owner/version locking, cookie cleanup and session establishment.
+        return login(new LoginInput(input.email(), input.password(), false), request, response);
+    }
 
     @PostMapping("/login")
     @Operation(summary="로그인", description="rememberMe 생략은 false입니다. true면 30일 로그인 유지 증명을 발급합니다. 세션 ID 교체 후 CSRF를 다시 취득해야 합니다.")
