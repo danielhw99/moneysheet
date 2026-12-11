@@ -34,7 +34,7 @@ class GoogleMySqlIntegrationTest {
    try(var c=java.sql.DriverManager.getConnection(MYSQL.getJdbcUrl(),MYSQL.getUsername(),MYSQL.getPassword());var sql=c.createStatement()){
     sql.executeUpdate("INSERT INTO users(id,email,email_key,nickname,password_hash,privacy_policy_version,privacy_agreed_at,created_at,updated_at,email_verified) VALUES (1,'legacy-google-test@example.invalid','legacy-google-test@example.invalid','Legacy Google Test','legacy-hash','v1',NOW(6),NOW(6),NOW(6),TRUE)");
    }catch(java.sql.SQLException error){throw new IllegalStateException(error);}
-   var migrated=Flyway.configure().dataSource(MYSQL.getJdbcUrl(),MYSQL.getUsername(),MYSQL.getPassword()).cleanDisabled(true).createSchemas(false).load().migrate();assertThat(migrated.migrationsExecuted).isEqualTo(1);
+   var migrated=Flyway.configure().dataSource(MYSQL.getJdbcUrl(),MYSQL.getUsername(),MYSQL.getPassword()).cleanDisabled(true).createSchemas(false).load().migrate();assertThat(migrated.migrationsExecuted).isEqualTo(2);
    TestPropertyValues.of("spring.datasource.url="+MYSQL.getJdbcUrl(),"spring.datasource.username="+MYSQL.getUsername(),"spring.datasource.password="+MYSQL.getPassword()).applyTo(context);
   }
  }

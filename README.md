@@ -330,3 +330,25 @@ URL은 RESTful API 설계 가이드에 따라 작성합니다.
 - 격리 테스트: GoogleMySqlIntegrationTest는 새 loopback MySQL에서 V19→V20 보존·동시 가입·탈퇴 정리를 검증합니다. GoogleSecurityTest는 실제 보안 필터에서 state/nonce/PKCE와 잘못된 state 거부를 검증하며 실제 Google 로그인 완료를 뜻하지 않습니다.
 
 DB 적용과 운영 활성화는 별도 절차입니다. Google Cloud 설정, 실제 Android/iOS 브라우저·PWA 왕복, 개인정보 고지/동의 버전 대조를 마치기 전에 운영 기능을 켜지 않습니다.
+
+
+## 이메일 변경 — 1.11.0 대상 (BE #79)
+
+사용자 ID·닉네임·비밀번호·프로필 사진·예산·내역·Google 연결은 보존하고 MoneySheet 로그인/연락용 이메일만 변경합니다. Google 제공 이메일은 별도로 유지하며, 변경한 주소와 같다고 Google 계정을 자동 연결하지 않습니다. API 구현이며 FE 화면 연결은 후속 작업입니다.
+
+| 메서드/경로 | 요청 | 성공 |
+|---|---|---|
+| POST /api/v1/me/email-change/challenges | newEmail, currentPassword (비밀번호 계정 필수) | 200: challengeId, expiresAt, resendAfterSeconds |
+| POST /api/v1/me/email-change/confirmations | challengeId, code (6자리 문자열) | 200: verificationToken, expiresAt |
+| PUT /api/v1/me/email | newEmail, verificationToken | 204: 본문 없음, 현재 세션/쿠키 제거 |
+
+- 모든 경로에 로그인 세션과 X-CSRF-TOKEN이 필요하며 민감 응답은 Cache-Control: no-store입니다. 요청에 명시되지 않은 필드는 기존 STRICT JSON 규칙으로 거부합니다.
+- 비밀번호가 있으면 현재 비밀번호를 확인합니다. Google 전용 계정은 먼저 POST /api/v1/auth/google/start에 purpose=email_change, rememberMe=false를 보내고 기존 OIDC 왕복을 완료합니다. status=email_change_verified 결과는 같은 세션·사용자·sessionVersion에 묶이며 5분 이내 한 번만 인증 요청에 사용할 수 있습니다. 기존 탈퇴용 reauthenticated 결과는 사용할 수 없습니다. 재인증 취소·실패는 기존 앱 로그인을 종료하지 않습니다.
+- 새 주소는 DTO 검증 전에 strip/lowercase로 정규화하고 요청·최종 저장 모두 LoginInput과 동일한 형식·길이 검증을 적용합니다. 현재 주소와 같으면 400 VALIDATION, 이미 사용 중이면 409 EMAIL_ALREADY_EXISTS입니다. 본인 확인 실패는 401 INVALID_CREDENTIALS, 만료·잘못된 코드/증명은 400 VALIDATION입니다. 로그인 상태가 변경됐으면 401 UNAUTHENTICATED입니다. 이메일 주소 사용 여부는 본인 확인을 마친 사용자에게만 확인됩니다.
+- 인증번호 유효기간은 10분, 재전송은 60초 이후, 사용자별 시간당 최대 10회, 잘못된 코드 입력은 최대 5회입니다. IP별 기존 발송/확인 제한도 적용하며 429에 Retry-After를 보냅니다. 번호는 Argon2id 해시, 256비트 증명은 SHA-256 해시로 저장합니다. 가입용 인증과 테이블·목적을 분리하며 재전송/재확인은 이전 증명을 무효화합니다. 확인을 늦게 해도 원래 10분을 넘겨 연장되지 않습니다.
+- 최종 변경은 사용자→인증 행 잠금 안에서 기존 주소·새 주소·세션 버전·증명을 다시 검사합니다. DB 고유 제약 충돌도 409로 변환하며 주소 변경·증명 소비·전체 로그인 유지 증명 폐기·알림 저장이 함께 롤백됩니다.
+- 성공하면 session_version 증가와 모든 remember 로그인 증명 폐기로 모든 기기의 인증을 무효화합니다. 현재 기기도 로그아웃하며 자동 재로그인하지 않습니다. FE는 204 뒤 로컬 인증 상태를 지우고 로그인 화면으로 이동해야 합니다. 연결이 끊겨 결과가 불확실하면 먼저 기존 세션 상태를 확인하고, 종료됐으면 사용자가 새 주소 또는 기존 Google 연결로 로그인합니다.
+- 기존/새 주소 모두 변경 알림을 보냅니다. 변경과 함께 outbox에 저장하고 최대 20건씩 60초 간격으로 처리합니다. 실패는 1분부터 최대 1시간 간격으로 재시도하며 성공 시 즉시 삭제, 7일 초과 실패는 개수만 경고하고 삭제합니다. 전송 후 DB 커밋 실패 시 중복 알림이 가능하므로 알림은 정보 제공용입니다. 본문에 상대 주소나 토큰은 넣지 않습니다. 주소·비밀번호·코드·증명·SMTP 예외 원문을 로그에 남기지 않습니다.
+- 인증 행은 마지막 발송 후 1일을 넘기면 삭제합니다. 정리는 SMTP 전송 전 별도 REQUIRES_NEW 트랜잭션으로 커밋하며, 정리에 실패해도 알림 조회·전송·재시도는 계속합니다. 탈퇴 시 두 신규 테이블 모두 FK cascade로 삭제합니다. 테스트용 moneysheet.email-change.notifications.enabled=false는 알림 전송과 만료 정리 작업을 함께 중단합니다. 운영 기본값은 true입니다.
+
+V21__email_change.sql은 두 신규 테이블만 추가하는 선행 호환 migration입니다. **배포 전 별도 승인·백업 → V21 적용/validate → BE 교체 → FE 연동** 순서로 진행합니다. 자동 앱 실행 시 migration하지 않습니다. 이번 작업에서 개발·운영 DB는 변경하지 않았습니다. BE 빌드 산출물 버전 1.0-SNAPSHOT과 앱 1.11.0은 별개입니다.

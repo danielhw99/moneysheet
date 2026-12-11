@@ -22,7 +22,7 @@ public class AccountController {
  private final AccountService service;
  private final AuthController authentication;
  public AccountController(AccountService service,AuthController authentication){this.service=service;this.authentication=authentication;}
- @PatchMapping @Operation(summary="닉네임 변경",description="세션을 유지하고 변경된 프로필을 반환합니다. 이메일 변경은 지원하지 않습니다.")
+ @PatchMapping @Operation(summary="닉네임 변경",description="세션을 유지하고 변경된 프로필을 반환합니다. 이메일 변경은 별도 이메일 변경 API를 사용합니다.")
  public Profile rename(@AuthenticationPrincipal AuthPrincipal principal,@Valid @RequestBody AccountInputs.Nickname input){return service.updateNickname(principal.userId(),input.nickname());}
  @PutMapping("/password") @ResponseStatus(HttpStatus.NO_CONTENT) @Operation(summary="비밀번호 변경",description="현재 비밀번호 확인 후 모든 본인 세션을 폐기합니다. 재로그인해야 합니다.")
  public void password(@AuthenticationPrincipal AuthPrincipal principal,@Valid @RequestBody AccountInputs.Password input,HttpServletRequest request,HttpServletResponse response){service.changePassword(principal.userId(),input.currentPassword(),input.newPassword());authentication.logout(request,response);}
