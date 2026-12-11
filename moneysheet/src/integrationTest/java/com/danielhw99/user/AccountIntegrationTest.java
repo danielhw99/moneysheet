@@ -236,10 +236,12 @@ class AccountIntegrationTest {
  }
  @Test void notificationWriteFailureRollsBackAddressProofAndSessionRevocation(){
   long id=account();var p=principal(id);String email=UUID.randomUUID()+"@example.com";String proof=emailChangeProof(id,email);remember.login(p,true,null);
-  jdbc.execute("CREATE TRIGGER email_notice_blocker BEFORE INSERT ON email_change_notifications FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test failure'");
+  // Fail the second outbox insert without requiring MySQL SUPER for a trigger.
+  jdbc.execute("ALTER TABLE email_change_notifications ADD CONSTRAINT email_notice_blocker CHECK (recipient <> '"+email+"')");
   try{assertThatThrownBy(()->emailChanges.change(p,email,proof)).isInstanceOf(RuntimeException.class);}
-  finally{jdbc.execute("DROP TRIGGER email_notice_blocker");}
+  finally{jdbc.execute("ALTER TABLE email_change_notifications DROP CHECK email_notice_blocker");}
   assertThat(users.findById(id).orElseThrow().getEmail()).isEqualTo(p.email());assertThat(users.findById(id).orElseThrow().getSessionVersion()).isZero();assertThat(jdbc.queryForObject("SELECT consumed FROM email_change_verifications WHERE user_id=?",Boolean.class,id)).isFalse();assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM remember_login_tokens WHERE user_id=? AND revoked_at IS NULL",Long.class,id)).isEqualTo(1);
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM email_change_notifications WHERE user_id=?",Long.class,id)).isZero();
   emailChanges.change(p,email,proof);assertThat(users.findById(id).orElseThrow().getEmail()).isEqualTo(email);
  }
  @Test void wrongEmailCodeAttemptsCommitDespiteValidationError(){long id=account();var p=principal(id);var sent=emailChanges.request(p,UUID.randomUUID()+"@example.com",PASSWORD,null);assertThatThrownBy(()->emailChanges.confirm(p,sent.challengeId(),"wrong")).isInstanceOf(ApiException.class);assertThat(jdbc.queryForObject("SELECT attempts FROM email_change_verifications WHERE user_id=?",Integer.class,id)).isEqualTo(1);}
