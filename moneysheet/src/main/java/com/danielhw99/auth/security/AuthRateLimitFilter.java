@@ -23,16 +23,19 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             .matcher(HttpMethod.POST,"/api/v1/auth/email-verifications");
     private static final RequestMatcher CONFIRM = PathPatternRequestMatcher.withDefaults()
             .matcher(HttpMethod.POST,"/api/v1/auth/email-verifications/confirmation");
+    private static final RequestMatcher EMAIL_CHANGE_SEND=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST,"/api/v1/me/email-change/challenges");
+    private static final RequestMatcher EMAIL_CHANGE_CONFIRM=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST,"/api/v1/me/email-change/confirmations");
     private final SecurityErrorWriter errors;
     public AuthRateLimitFilter(AuthRateLimiter limiter,SecurityErrorWriter errors) { this.limiter=limiter;this.errors=errors; }
     @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)
             throws ServletException,IOException {
         boolean signup=SIGNUP.matches(request)||GOOGLE_SIGNUP.matches(request);
-        boolean confirm=CONFIRM.matches(request);
-        if(RESTORE.matches(request) || signup || LOGIN.matches(request) || SEND.matches(request) || confirm || GOOGLE_START.matches(request) || GOOGLE_CALLBACK.matches(request)) {
+        boolean confirm=CONFIRM.matches(request)||EMAIL_CHANGE_CONFIRM.matches(request);
+        boolean send=SEND.matches(request)||EMAIL_CHANGE_SEND.matches(request);
+        if(RESTORE.matches(request) || signup || LOGIN.matches(request) || send || confirm || GOOGLE_START.matches(request) || GOOGLE_CALLBACK.matches(request)) {
             try {
                 if(RESTORE.matches(request)) limiter.restoreRequest(request.getRemoteAddr());
-                else if(SEND.matches(request) || confirm) limiter.verificationRequest(request.getRemoteAddr(),confirm);
+                else if(send || confirm) limiter.verificationRequest(request.getRemoteAddr(),confirm);
                 else limiter.request(request.getRemoteAddr(),signup);
             }
             catch(ApiException limited) {

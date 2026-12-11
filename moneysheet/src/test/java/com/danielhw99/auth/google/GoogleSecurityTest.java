@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringJUnitConfig(GoogleSecurityTest.Config.class) @WebAppConfiguration
 @TestPropertySource(properties={"moneysheet.google.enabled=true","moneysheet.google.client-id=test-client","moneysheet.google.client-secret=test-secret","moneysheet.google.redirect-uri=http://127.0.0.1:8460/api/v1/auth/google/callback"})
 class GoogleSecurityTest {
- @Configuration @EnableWebMvc @Import({SecurityConfiguration.class,SecurityErrorWriter.class,GoogleSecurityConfiguration.class,GoogleSecurityConfigurer.class,GoogleController.class,GoogleFlowStore.class})
+ @Configuration @EnableWebMvc @Import({SecurityConfiguration.class,SecurityErrorWriter.class,GoogleSecurityConfiguration.class,GoogleSecurityConfigurer.class,GoogleController.class,GoogleFlowStore.class,com.danielhw99.user.email.EmailChangeController.class})
  static class Config {
   @Bean JsonMapper mapper(){return JsonMapper.builder().build();}
   @Bean AuthRateLimiter limiter(Clock clock){return new AuthRateLimiter(clock);}
@@ -43,6 +43,7 @@ class GoogleSecurityTest {
   @Bean GoogleProfileImageService images(){return mock(GoogleProfileImageService.class);}
   @Bean GoogleAccountService accounts(){return mock(GoogleAccountService.class);}
   @Bean AccountService accountService(){return mock(AccountService.class);}
+  @Bean com.danielhw99.user.email.EmailChangeService emailChanges(){return mock(com.danielhw99.user.email.EmailChangeService.class);}
   @Bean AuthController auth(){return mock(AuthController.class);}
   @Bean BannerProperties banners(){return new BannerProperties();}
  }
@@ -117,4 +118,20 @@ class GoogleSecurityTest {
   var saved=(org.springframework.security.core.context.SecurityContext)session.getAttribute("SPRING_SECURITY_CONTEXT");assertThat(saved==null?null:saved.getAuthentication()).isNull();assertThat(flows.result(session,false).status()).isEqualTo("error");
  }
 
+ @Test void emailChangeEndpointsRequireSessionAndCsrf()throws Exception{
+  for(String path:new String[]{"/api/v1/me/email-change/challenges","/api/v1/me/email-change/confirmations"}){
+   mvc.perform(post(path).with(csrf()).contentType("application/json").content("{}")).andExpect(status().isUnauthorized());
+   mvc.perform(post(path).session(applicationSession()).contentType("application/json").content("{}")).andExpect(status().isForbidden());
+  }
+  mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/me/email").with(csrf()).contentType("application/json").content("{}")).andExpect(status().isUnauthorized());
+  mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/me/email").session(applicationSession()).contentType("application/json").content("{}")).andExpect(status().isForbidden());
+ }
+ @Test void emailChangeReauthenticationFailureKeepsApplicationSession()throws Exception{
+  var session=applicationSession();var saved=session.getAttribute("SPRING_SECURITY_CONTEXT");
+  mvc.perform(post("/api/v1/auth/google/start").session(session).with(csrf()).contentType("application/json").content("{\"purpose\":\"email_change\",\"rememberMe\":false}")).andExpect(status().isOk());
+  String location=mvc.perform(get("/api/v1/auth/google/authorization/google").session(session)).andReturn().getResponse().getHeader("Location");
+  String state=java.util.Arrays.stream(URI.create(location).getRawQuery().split("&")).filter(part->part.startsWith("state=")).map(part->java.net.URLDecoder.decode(part.substring(6),java.nio.charset.StandardCharsets.UTF_8)).findFirst().orElseThrow();
+  mvc.perform(get("/api/v1/auth/google/callback").session(session).param("error","access_denied").param("state",state)).andExpect(status().is3xxRedirection());
+  assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isSameAs(saved);assertThat(flows.result(session,false).status()).isEqualTo("error");
+ }
 }

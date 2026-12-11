@@ -56,7 +56,8 @@ public class GoogleSecurityConfigurer {
     synchronized(session){
     if(!flows.current(session,expected)){restore(request);redirect(request,response);return;}
     try{
-     var flow=flows.flow(session,true);var identity=GoogleIdentity.verified((OidcUser)auth.getPrincipal());clearAuthentication(request,response);
+     var flow=flows.flow(session,true);var identity=GoogleIdentity.verified((OidcUser)auth.getPrincipal());
+     if(!"email_change".equals(flow.purpose()))clearAuthentication(request,response);
      if("login".equals(flow.purpose())){
       var principal=accounts.signIn(identity);
       if(principal==null){
@@ -67,6 +68,9 @@ public class GoogleSecurityConfigurer {
       else{authentication.establishGoogle(principal,flow.rememberMe(),request,response);flows.clear(request.getSession());}
      }else if("link".equals(flow.purpose())){
       var principal=accounts.link(flow.owner(),flow.version(),identity);authentication.establishGoogle(principal,false,request,response);flows.clear(request.getSession());
+     }else if("email_change".equals(flow.purpose())){
+      var principal=accounts.reauthenticate(flow.owner(),flow.version(),identity);restore(request);
+      flows.result(request.getSession(),flow,"email_change_verified",identity,principal.userId(),principal.sessionVersion(),false);
      }else{
       var principal=accounts.reauthenticate(flow.owner(),flow.version(),identity);authentication.establishGoogle(principal,false,request,response);
       flows.result(request.getSession(),flow,"reauthenticated",identity,principal.userId(),principal.sessionVersion(),false);
@@ -83,7 +87,8 @@ public class GoogleSecurityConfigurer {
   if(session==null){redirect(request,response);return;}
   synchronized(session){
    if(!flows.current(session,expected)){restore(request);redirect(request,response);return;}
-   clearAuthentication(request,response);flows.result(session,expected,"error",null,null,0,false);
+   if("email_change".equals(expected.purpose()))restore(request);else clearAuthentication(request,response);
+   flows.result(session,expected,"error",null,null,0,false);
   }
   redirect(request,response);
  }

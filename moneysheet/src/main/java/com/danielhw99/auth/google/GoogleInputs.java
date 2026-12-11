@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Size;
 import org.hibernate.validator.constraints.CodePointLength;
 public final class GoogleInputs {
  private GoogleInputs() { }
- public record Start(@NotBlank @Pattern(regexp="login|link|reauth") String purpose,boolean rememberMe,@CodePointLength(max=128) String currentPassword) {
+ public record Start(@NotBlank @Pattern(regexp="login|link|reauth|email_change") String purpose,boolean rememberMe,@CodePointLength(max=128) String currentPassword) {
   @Override public String toString(){return "Start[REDACTED]";}
  }
  public record Signup(@NotBlank @Size(max=50) String nickname,@NotNull @AssertTrue Boolean termsAgreed,
