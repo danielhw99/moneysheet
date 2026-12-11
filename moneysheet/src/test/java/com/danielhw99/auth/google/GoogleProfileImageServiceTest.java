@@ -45,4 +45,24 @@ class GoogleProfileImageServiceTest {
   assertThat(identity.name()).isEqualTo("Name");assertThat(identity.photo()[0]).isEqualTo((byte)1);assertThat(identity.toString()).doesNotContain("person@gmail.com","Name");
   assertThat(new GoogleIdentity("subject","person@gmail.com",true,"가".repeat(60),null).name()).hasSize(50);
  }
+
+ @Test void totalDeadlineDisconnectsBlockedHeadersAndAllowsOptionalFallback()throws Exception{
+  var closedSignal=new java.util.concurrent.CountDownLatch(1);
+  var connection=new Connection(png()){
+   @Override public int getResponseCode(){while(closedSignal.getCount()>0)try{closedSignal.await();}catch(InterruptedException ignored){}return 200;}
+   @Override public void disconnect(){super.disconnect();closedSignal.countDown();}
+  };
+  var service=new GoogleProfileImageService(new AvatarNormalizer()){@Override HttpURLConnection open(URI uri){return connection;}@Override long timeoutMillis(){return 100L;}};
+  long start=System.nanoTime();assertThat(service.load("https://lh3.googleusercontent.com/a/photo")).isNull();assertThat(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start)).isLessThan(1500L);assertThat(closedSignal.await(1,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+ }
+ @Test void totalDeadlineIncludesStreamCleanup()throws Exception{
+  var closedSignal=new java.util.concurrent.CountDownLatch(1);byte[] png=png();
+  var connection=new Connection(png){
+   @Override public java.io.InputStream getInputStream(){return new ByteArrayInputStream(png){@Override public void close(){while(closedSignal.getCount()>0)try{closedSignal.await();}catch(InterruptedException ignored){}}};}
+   @Override public void disconnect(){super.disconnect();closedSignal.countDown();}
+  };
+  var service=new GoogleProfileImageService(new AvatarNormalizer()){@Override HttpURLConnection open(URI uri){return connection;}@Override long timeoutMillis(){return 100L;}};
+  assertThat(service.load("https://lh3.googleusercontent.com/a/photo")).isNull();assertThat(closedSignal.await(1,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+ }
+
 }

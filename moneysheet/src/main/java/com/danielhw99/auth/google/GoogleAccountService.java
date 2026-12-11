@@ -30,7 +30,7 @@ public class GoogleAccountService {
   this.images=images;this.users=users;this.accounts=accounts;this.encoder=encoder;this.limiter=limiter;this.remember=remember;this.verification=verification;this.admins=admins;this.clock=clock;this.terms=terms;this.privacy=privacy;
  }
  public record Methods(boolean passwordEnabled,boolean googleLinked,String googleEmail) { }
- @Transactional(readOnly=true) public Methods methods(Long id){User user=require(id);var account=accounts.findByUserId(id);return new Methods(user.hasPassword(),account.isPresent(),account.map(GoogleAccount::getEmail).orElse(null));}
+ @Transactional public Methods methods(Long id){User user=require(id);var account=accounts.findByUserId(id);return new Methods(user.hasPassword(),account.isPresent(),account.map(GoogleAccount::getEmail).orElse(null));}
  @Transactional public AuthPrincipal current(Long id,long version){User user=lock(id);if(user.getSessionVersion()!=version)throw new ApiException(ErrorCode.UNAUTHENTICATED);denyAdmin(user);return AuthPrincipal.from(user);}
  @Transactional public void checkStart(AuthPrincipal principal,String purpose,String password){
   User user=lock(principal.userId());if(user.getSessionVersion()!=principal.sessionVersion())throw new ApiException(ErrorCode.UNAUTHENTICATED);denyAdmin(user);
@@ -53,7 +53,8 @@ public class GoogleAccountService {
   if(!identity.authoritativeEmail())verification.consume(identity.email(),input.verificationToken());
   var now=LocalDateTime.ofInstant(clock.instant(),ZoneOffset.UTC);
   User user=new User(identity.email(),identity.email(),nickname,null,privacy,now);user.recordSignupConfirmations(terms,now);user.verifyEmail();user.initializePaymentMethods();
-  try{users.saveAndFlush(user);accounts.saveAndFlush(new GoogleAccount(user,identity));if(input.useGooglePhoto()&&identity.hasPhoto()){images.save(user.getId(),identity.photo());user.setAvatarVersion(UUID.randomUUID().toString().replace("-",""));}return AuthPrincipal.from(user);}
+  try{users.saveAndFlush(user);}catch(DataIntegrityViolationException duplicate){throw UserUniqueConflict.translate(duplicate);}
+  try{accounts.saveAndFlush(new GoogleAccount(user,identity));if(input.useGooglePhoto()&&identity.hasPhoto()){images.save(user.getId(),identity.photo());user.setAvatarVersion(UUID.randomUUID().toString().replace("-",""));}return AuthPrincipal.from(user);}
   catch(DataIntegrityViolationException duplicate){throw new ApiException(ErrorCode.CONFLICT);}
  }
  @Transactional public AuthPrincipal link(Long id,long version,GoogleIdentity identity){
@@ -72,7 +73,7 @@ public class GoogleAccountService {
   accounts.delete(account);accounts.flush();user.invalidateSessions();remember.revokeAll(id);
  }
  private void confirm(User user,String password){
-  if(!user.hasPassword()||password==null||password.isEmpty()||password.length()>128)throw new ApiException(ErrorCode.INVALID_CREDENTIALS);
+  if(!user.hasPassword()||password==null||password.isEmpty()||password.codePointCount(0,password.length())>128)throw new ApiException(ErrorCode.INVALID_CREDENTIALS);
   try(var attempt=limiter.beginAttempt(user.getEmailKey())){if(!encoder.matches(password,user.getPasswordHash())){attempt.failed();throw new ApiException(ErrorCode.INVALID_CREDENTIALS);}attempt.succeeded();}
  }
  private User require(Long id){return users.findById(id).filter(User::isEmailVerified).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED));}

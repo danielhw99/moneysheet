@@ -1,5 +1,10 @@
 package com.danielhw99.auth.google;
 import com.danielhw99.auth.controller.AuthController;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter;
+import org.springframework.security.web.context.NullSecurityContextRepository;
 import com.danielhw99.banner.config.BannerProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -27,12 +32,18 @@ public class GoogleSecurityConfigurer {
   var delegate=new DefaultOAuth2AuthorizationRequestResolver(clients,"/api/v1/auth/google/authorization");
   delegate.setAuthorizationRequestCustomizer(builder->{OAuth2AuthorizationRequestCustomizers.withPkce().accept(builder);builder.additionalParameters(parameters->parameters.put("prompt","select_account"));});
   OAuth2AuthorizationRequestResolver resolver=new OAuth2AuthorizationRequestResolver(){
-   private void check(HttpServletRequest request){if(banners.getAdminPort()!=0&&banners.getAdminPort()==request.getLocalPort())throw new OAuth2AuthenticationException("access_denied");try{flows.flow(request.getSession(false),false);}catch(RuntimeException invalid){throw new OAuth2AuthenticationException("invalid_request");}}
+   private void check(HttpServletRequest request){if(banners.getAdminPort()!=0&&banners.getAdminPort()==request.getLocalPort())throw new OAuth2AuthenticationException("access_denied");try{request.setAttribute(GoogleFlowStore.CALLBACK_FLOW,flows.flow(request.getSession(false),false));}catch(RuntimeException invalid){throw new OAuth2AuthenticationException("invalid_request");}}
    @Override public OAuth2AuthorizationRequest resolve(HttpServletRequest request){if(!request.getRequestURI().startsWith("/api/v1/auth/google/authorization/"))return null;check(request);return delegate.resolve(request);}
    @Override public OAuth2AuthorizationRequest resolve(HttpServletRequest request,String id){check(request);return delegate.resolve(request,id);}
   };
-  http.oauth2Login(oauth->oauth.clientRegistrationRepository(clients)
-   .authorizationEndpoint(endpoint->endpoint.authorizationRequestResolver(resolver))
+  http.addFilterBefore(new OncePerRequestFilter(){
+   @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)throws java.io.IOException,ServletException{
+    if(request.getRequestURI().equals(request.getContextPath()+"/api/v1/auth/google/callback")&&flows.loadAuthorizationRequest(request)==null){redirect(request,response);return;}
+    chain.doFilter(request,response);
+   }
+  },OAuth2LoginAuthenticationFilter.class);
+  http.oauth2Login(oauth->oauth.clientRegistrationRepository(clients).securityContextRepository(new NullSecurityContextRepository())
+   .authorizationEndpoint(endpoint->endpoint.authorizationRequestResolver(resolver).authorizationRequestRepository(flows))
    .redirectionEndpoint(endpoint->endpoint.baseUri("/api/v1/auth/google/callback"))
    .authorizedClientRepository(new OAuth2AuthorizedClientRepository(){
     @Override public <T extends OAuth2AuthorizedClient>T loadAuthorizedClient(String id,Authentication principal,HttpServletRequest request){return null;}
@@ -40,26 +51,40 @@ public class GoogleSecurityConfigurer {
     @Override public void removeAuthorizedClient(String id,Authentication principal,HttpServletRequest request,HttpServletResponse response){ }
    })
    .successHandler((request,response,auth)->{
+    var session=request.getSession(false);var expected=(GoogleFlowStore.Flow)request.getAttribute(GoogleFlowStore.CALLBACK_FLOW);
+    if(session==null){redirect(request,response);return;}
+    synchronized(session){
+    if(!flows.current(session,expected)){restore(request);redirect(request,response);return;}
     try{
-     var flow=flows.flow(request.getSession(false),true);var identity=GoogleIdentity.verified((OidcUser)auth.getPrincipal());clearAuthentication(request,response);
+     var flow=flows.flow(session,true);var identity=GoogleIdentity.verified((OidcUser)auth.getPrincipal());clearAuthentication(request,response);
      if("login".equals(flow.purpose())){
       var principal=accounts.signIn(identity);
       if(principal==null){
        boolean existingEmail=accounts.emailExists(identity.email());
        if(!existingEmail){Object picture=((OidcUser)auth.getPrincipal()).getClaims().get("picture");identity=identity.withPhoto(images.load(picture instanceof String value?value:null));}
-       flows.result(request.getSession(),existingEmail?"link_required":"signup_required",identity,null,0,flow.rememberMe());
+       flows.result(request.getSession(),flow,existingEmail?"link_required":"signup_required",identity,null,0,flow.rememberMe());
       }
       else{authentication.establishGoogle(principal,flow.rememberMe(),request,response);flows.clear(request.getSession());}
      }else if("link".equals(flow.purpose())){
       var principal=accounts.link(flow.owner(),flow.version(),identity);authentication.establishGoogle(principal,false,request,response);flows.clear(request.getSession());
      }else{
       var principal=accounts.reauthenticate(flow.owner(),flow.version(),identity);authentication.establishGoogle(principal,false,request,response);
-      flows.result(request.getSession(),"reauthenticated",identity,principal.userId(),principal.sessionVersion(),false);
+      flows.result(request.getSession(),flow,"reauthenticated",identity,principal.userId(),principal.sessionVersion(),false);
      }
      response.sendRedirect(properties.redirectUri().resolve("/?google="+("login".equals(flow.purpose())?"login":"account")).toASCIIString());
-    }catch(RuntimeException invalid){fail(request,response);}
+    }catch(RuntimeException invalid){fail(request,response);}}
    }).failureHandler((request,response,error)->fail(request,response)));
  }
  private void clearAuthentication(HttpServletRequest request,HttpServletResponse response){var context=SecurityContextHolder.createEmptyContext();SecurityContextHolder.setContext(context);contexts.saveContext(context,request,response);}
- private void fail(HttpServletRequest request,HttpServletResponse response)throws java.io.IOException{clearAuthentication(request,response);flows.clear(request.getSession(false));flows.result(request.getSession(),"error",null,null,0,false);response.sendRedirect(properties.redirectUri().resolve("/?google=login").toASCIIString());}
+ private void restore(HttpServletRequest request){SecurityContextHolder.setContext(contexts.loadDeferredContext(request).get());}
+ private void redirect(HttpServletRequest request,HttpServletResponse response)throws java.io.IOException{response.sendRedirect(properties.redirectUri().resolve("/?google=login").toASCIIString());}
+ private void fail(HttpServletRequest request,HttpServletResponse response)throws java.io.IOException{
+  var session=request.getSession(false);var expected=(GoogleFlowStore.Flow)request.getAttribute(GoogleFlowStore.CALLBACK_FLOW);
+  if(session==null){redirect(request,response);return;}
+  synchronized(session){
+   if(!flows.current(session,expected)){restore(request);redirect(request,response);return;}
+   clearAuthentication(request,response);flows.result(session,expected,"error",null,null,0,false);
+  }
+  redirect(request,response);
+ }
 }

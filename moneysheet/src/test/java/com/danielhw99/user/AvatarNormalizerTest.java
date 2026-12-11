@@ -50,4 +50,16 @@ class AvatarNormalizerTest {
         assertThat(error.getFieldErrors()).extracting("field").containsExactly("file");
         assertThat(error.getFieldErrors()).extracting("message").anyMatch(message -> message.toString().contains("해상도"));
     }
+
+    @Test void concurrencyPermitIsAcquiredBeforeReadingTheMultipartStream() throws Exception {
+        var permits=(java.util.concurrent.Semaphore)org.springframework.test.util.ReflectionTestUtils.getField(normalizer,"permits");permits.acquire(2);
+        var file=org.mockito.Mockito.mock(org.springframework.web.multipart.MultipartFile.class);org.mockito.Mockito.when(file.getSize()).thenReturn(10L);org.mockito.Mockito.when(file.getContentType()).thenReturn("image/png");
+        try {
+            assertThatThrownBy(()->normalizer.normalize(file)).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.RATE_LIMITED);
+            org.mockito.Mockito.verify(file,org.mockito.Mockito.never()).getInputStream();
+            assertThatThrownBy(()->normalizer.normalize(new byte[]{1},"image/png")).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.RATE_LIMITED);
+        } finally { permits.release(2); }
+        normalizer.normalize(image("png",8,8));assertThat(permits.availablePermits()).isEqualTo(2);
+    }
+
 }

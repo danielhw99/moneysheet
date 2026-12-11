@@ -85,4 +85,28 @@ class GoogleAccountServiceTest {
   service.signup(new GoogleIdentity("new-sub","new@gmail.com",true,"Name",new byte[]{1}),input(true));
   service.signup(identity,new GoogleInputs.Signup("Name",true,"2026-12-01",true,"2026-12-01",true,null,true));verifyNoInteractions(images);
  }
+
+ @Test void staleSubjectIsRejectedAndUserLockPrecedesTheCurrentLinkLock(){
+  when(links.findBySubject(identity.subject())).thenReturn(Optional.of(new GoogleAccount(user,identity)));
+  when(links.findByUserId(7L)).thenReturn(Optional.of(new GoogleAccount(user,new GoogleIdentity("replacement","other@gmail.com",true))));
+  assertThatThrownBy(()->service.signIn(identity)).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(com.danielhw99.common.error.ErrorCode.INVALID_CREDENTIALS);
+  var order=org.mockito.Mockito.inOrder(users,links);order.verify(users).findWithLockingById(7L);order.verify(links).findByUserId(7L);
+ }
+ @Test void signupTranslatesOnlyUserUniqueConstraintsAndKeepsLinkConflictsGeneric(){
+  for(String constraint:new String[]{"uq_users_email","uq_users_nickname_key"}){
+   org.mockito.Mockito.doThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate",new java.sql.SQLException("Duplicate entry 'fixture' for key 'users."+constraint+"'","23000",1062))).when(users).saveAndFlush(any());
+   var error=org.assertj.core.api.Assertions.catchThrowableOfType(()->service.signup(identity,input(true)),ApiException.class);
+   assertThat(error.getErrorCode()).isEqualTo(constraint.equals("uq_users_email")?com.danielhw99.common.error.ErrorCode.EMAIL_ALREADY_EXISTS:com.danielhw99.common.error.ErrorCode.CONFLICT);
+   if(constraint.equals("uq_users_nickname_key"))assertThat(error.getFieldErrors()).extracting("field").containsExactly("nickname");
+  }
+  org.mockito.Mockito.reset(users);when(users.saveAndFlush(any())).thenAnswer(call->call.getArgument(0));
+  org.mockito.Mockito.doThrow(new org.springframework.dao.DataIntegrityViolationException("link collision")).when(links).saveAndFlush(any());
+  assertThatThrownBy(()->service.signup(identity,input(true))).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(com.danielhw99.common.error.ErrorCode.CONFLICT);
+ }
+ @Test void currentPasswordUsesCodePointsRatherThanUtf16Units(){
+  String password="😀".repeat(128);when(encoder.matches(password,"hash")).thenReturn(true);
+  service.checkStart(com.danielhw99.auth.security.AuthPrincipal.from(user),"link",password);verify(encoder).matches(password,"hash");
+  assertThatThrownBy(()->service.checkStart(com.danielhw99.auth.security.AuthPrincipal.from(user),"link",password+"😀")).isInstanceOf(ApiException.class);
+ }
+
 }

@@ -68,7 +68,7 @@ class GoogleSecurityTest {
   var result=mvc.perform(get("/api/v1/auth/google/callback").param("code","untrusted").param("state","unknown")).andExpect(status().is3xxRedirection()).andReturn();
   assertThat(result.getResponse().getHeader("Location")).isEqualTo("http://127.0.0.1:8460/?google=login");
   assertThat(result.getRequest().getSession().getAttribute("SPRING_SECURITY_CONTEXT")).isNull();
-  assertThat(flows.result(result.getRequest().getSession(),false).status()).isEqualTo("error");
+  assertThat(flows.result(result.getRequest().getSession(false),false)).isNull();
  }
  @Test void unauthenticatedAccountMutationStaysProtected()throws Exception {
   mvc.perform(post("/api/v1/me/google-deletion").with(csrf())).andExpect(status().isUnauthorized());
@@ -76,21 +76,45 @@ class GoogleSecurityTest {
  }
  @Test void profilePreviewOnlyComesFromThePendingSignupSession()throws Exception {
   var session=new MockHttpSession();var identity=new GoogleIdentity("subject","person@gmail.com",true,"Google Name",new byte[]{1,2,3});
-  flows.result(session,"signup_required",identity,null,0,false);
+  putResult(flows,session,"signup_required",identity,null,0,false);
   var response=mvc.perform(get("/api/v1/auth/google/status").session(session)).andExpect(status().isOk()).andReturn().getResponse();
   assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
   assertThat(response.getContentAsString()).contains("Google Name","data:image/jpeg;base64,AQID").doesNotContain("googleusercontent.com");
   var other=mvc.perform(get("/api/v1/auth/google/status").session(new MockHttpSession())).andReturn().getResponse().getContentAsString();
   assertThat(other).doesNotContain("Google Name","data:image/jpeg");
-  flows.result(session,"reauthenticated",identity,7L,0,false);
+  putResult(flows,session,"reauthenticated",identity,7L,0,false);
   var proof=mvc.perform(get("/api/v1/auth/google/status").session(session)).andReturn().getResponse().getContentAsString();
   assertThat(proof).doesNotContain("Google Name","data:image/jpeg");
  }
  @Test void disabledFeatureDoesNotExposePendingProfileHints(){
   var controller=new GoogleController(new GoogleProperties(false,null,null,null),mock(GoogleAccountService.class),flows,mock(AuthController.class),mock(AccountService.class),new BannerProperties());
   var request=new org.springframework.mock.web.MockHttpServletRequest();var session=new MockHttpSession();request.setSession(session);
-  flows.result(session,"signup_required",new GoogleIdentity("subject","person@gmail.com",true,"Name",new byte[]{1}),null,0,false);
+  putResult(flows,session,"signup_required",new GoogleIdentity("subject","person@gmail.com",true,"Name",new byte[]{1}),null,0,false);
   var result=controller.status(request,new org.springframework.mock.web.MockHttpServletResponse());
   assertThat(result.name()).isNull();assertThat(result.hasPhoto()).isFalse();assertThat(result.photoDataUrl()).isNull();
  }
+
+ private static void putResult(GoogleFlowStore store,MockHttpSession session,String status,GoogleIdentity identity,Long owner,long version,boolean remember){
+  store.begin(session,"login",owner,version,remember);store.result(session,store.flow(session,true),status,identity,owner,version,remember);
+ }
+
+ private MockHttpSession applicationSession(){
+  var user=new com.danielhw99.user.entity.User("existing@gmail.com","existing@gmail.com","Existing","hash","2026-12-01",java.time.LocalDateTime.now());org.springframework.test.util.ReflectionTestUtils.setField(user,"id",7L);user.verifyEmail();
+  org.mockito.Mockito.when(context.getBean(UserRepository.class).findById(7L)).thenReturn(java.util.Optional.of(user));
+  var session=new MockHttpSession();var saved=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();saved.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(com.danielhw99.auth.security.AuthPrincipal.from(user),null,java.util.List.of()));session.setAttribute("SPRING_SECURITY_CONTEXT",saved);
+  session.setAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LOGIN_AT,java.time.Instant.now());session.setAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LAST_SEEN,java.time.Instant.now());return session;
+ }
+ @Test void unrelatedCallbackPreservesApplicationAuthenticationAndTheNewFlow()throws Exception{
+  var session=applicationSession();Object saved=session.getAttribute("SPRING_SECURITY_CONTEXT");flows.begin(session,"link",7L,0,false);var flow=flows.flow(session,false);
+  mvc.perform(get("/api/v1/auth/google/callback").session(session).param("code","unrelated").param("state","wrong")).andExpect(status().is3xxRedirection());
+  assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isSameAs(saved);assertThat(flows.flow(session,false)).isEqualTo(flow);assertThat(flows.result(session,false)).isNull();
+ }
+ @Test void failureForTheIssuedStateRetainsTheExistingFailureBehavior()throws Exception{
+  var session=applicationSession();flows.begin(session,"link",7L,0,false);
+  String location=mvc.perform(get("/api/v1/auth/google/authorization/google").session(session)).andReturn().getResponse().getHeader("Location");
+  String state=java.util.Arrays.stream(URI.create(location).getRawQuery().split("&")).filter(part->part.startsWith("state=")).map(part->java.net.URLDecoder.decode(part.substring(6),java.nio.charset.StandardCharsets.UTF_8)).findFirst().orElseThrow();
+  mvc.perform(get("/api/v1/auth/google/callback").session(session).param("error","access_denied").param("state",state)).andExpect(status().is3xxRedirection());
+  var saved=(org.springframework.security.core.context.SecurityContext)session.getAttribute("SPRING_SECURITY_CONTEXT");assertThat(saved==null?null:saved.getAuthentication()).isNull();assertThat(flows.result(session,false).status()).isEqualTo("error");
+ }
+
 }
