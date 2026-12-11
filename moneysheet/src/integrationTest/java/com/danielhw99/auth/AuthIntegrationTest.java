@@ -149,14 +149,19 @@ class AuthIntegrationTest {
   String token=mapper.readTree(csrf.getResponse().getContentAsString()).get("token").asText();
   String payload="{\"email\":\" Integration@Example.COM \",\"nickname\":\" Nick \",\"password\":\"unique secure pass!\",\"privacyPolicyVersion\":\"2026-12-01\",\"privacyAgreed\":true,\"termsVersion\":\"2026-12-01\",\"termsAgreed\":true,\"ageConfirmed\":true}";
   payload=payload.substring(0,payload.length()-1)+",\"verificationToken\":\""+proof("integration@example.com")+"\"}";
-  mvc.perform(post("/api/v1/auth/signup").session(session).header("X-CSRF-TOKEN",token).contentType("application/json").content(payload))
-    .andExpect(status().isCreated()).andExpect(jsonPath("$.email").value("integration@example.com"));
-  mvc.perform(get("/api/v1/me").session(session)).andExpect(status().isUnauthorized());
+  var created=mvc.perform(post("/api/v1/auth/signup").session(session).header("X-CSRF-TOKEN",token).contentType("application/json").content(payload))
+    .andExpect(status().isCreated()).andExpect(jsonPath("$.email").value("integration@example.com")).andReturn();
+  String createdId=mapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+  mvc.perform(get("/api/v1/me").session(session)).andExpect(status().isOk())
+    .andExpect(jsonPath("$.id").value(createdId)).andExpect(jsonPath("$.email").value("integration@example.com"))
+    .andExpect(jsonPath("$.nickname").value("Nick"));
   assertThat(users.findByEmailKey("integration@example.com").orElseThrow().getPasswordHash()).startsWith("{argon2id}");
-  mvc.perform(post("/api/v1/auth/signup").session(session).header("X-CSRF-TOKEN",token).contentType("application/json").content(payload))
+  var afterSignup=mvc.perform(get("/api/v1/auth/csrf").session(session)).andExpect(status().isOk()).andReturn();
+  String signupToken=mapper.readTree(afterSignup.getResponse().getContentAsString()).get("token").asText();
+  mvc.perform(post("/api/v1/auth/signup").session(session).header("X-CSRF-TOKEN",signupToken).contentType("application/json").content(payload))
     .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
   String before=session.getId();
-  mvc.perform(post("/api/v1/auth/login").session(session).header("X-CSRF-TOKEN",token).contentType("application/json")
+  mvc.perform(post("/api/v1/auth/login").session(session).header("X-CSRF-TOKEN",signupToken).contentType("application/json")
     .content("{\"email\":\"integration@example.com\",\"password\":\"unique secure pass!\"}"))
     .andExpect(status().isOk());
   assertThat(session.getId()).isNotEqualTo(before);
