@@ -151,6 +151,7 @@ class AuthIntegrationTest {
   payload=payload.substring(0,payload.length()-1)+",\"verificationToken\":\""+proof("integration@example.com")+"\"}";
   var created=mvc.perform(post("/api/v1/auth/signup").session(session).header("X-CSRF-TOKEN",token).contentType("application/json").content(payload))
     .andExpect(status().isCreated()).andExpect(jsonPath("$.email").value("integration@example.com")).andReturn();
+  assertThat(created.getResponse().getCookie("MS_REMEMBER")).isNotNull();
   String createdId=mapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
   mvc.perform(get("/api/v1/me").session(session)).andExpect(status().isOk())
     .andExpect(jsonPath("$.id").value(createdId)).andExpect(jsonPath("$.email").value("integration@example.com"))
@@ -255,6 +256,21 @@ class AuthIntegrationTest {
  jakarta.servlet.http.Cookie rememberCookie(String value){return new jakarta.servlet.http.Cookie("MS_REMEMBER",value);}
  org.springframework.test.web.servlet.ResultActions restore(String value) throws Exception {
   return mvc.perform(post("/api/v1/auth/session").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()).cookie(rememberCookie(value)));
+ }
+ @Test void appEntryRenewsDatabaseExpiryAndKeepsTheOrdinaryRestoreWindow() throws Exception {
+  var user=rememberUser();var granted=grant(user);var proof=com.danielhw99.auth.remember.RememberProof.parse(granted.cookieValue()).orElseThrow();
+  var oldExpiry=java.time.Instant.now().plusSeconds(10L*86400);
+  jdbc.update("UPDATE remember_login_tokens SET expires_at=? WHERE selector=?",java.sql.Timestamp.from(oldExpiry),proof.selector());
+  var before=java.time.Instant.now();
+  var entered=mvc.perform(post("/api/v1/auth/session?entry=true").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()).cookie(rememberCookie(granted.cookieValue())))
+    .andExpect(status().isOk()).andReturn();
+  var cookie=entered.getResponse().getCookie("MS_REMEMBER");assertThat(cookie).isNotNull();
+  var renewed=rememberTokens.findById(proof.selector()).orElseThrow().expiresAt();
+  assertThat(renewed).isBetween(before.plusSeconds(30L*86400).minusSeconds(1),java.time.Instant.now().plusSeconds(30L*86400));
+  assertThat(renewed).isAfter(oldExpiry);assertThat(cookie.getMaxAge()).isBetween(2591998,2592000);
+  restore(granted.cookieValue()).andExpect(status().isConflict()).andExpect(header().doesNotExist("Set-Cookie"));
+  restore(cookie.getValue()).andExpect(status().isOk());
+  assertThat(rememberTokens.findById(proof.selector()).orElseThrow().expiresAt()).isEqualTo(renewed);
  }
  @Test void rememberHttpIssuanceRotationExistingSessionAndExpiredFamily() throws Exception {
   var user=rememberUser();

@@ -133,10 +133,10 @@ class AuthMvcTest {
   verifyNoInteractions(signup);
  }
 
- @Test void signupCreatesPasswordSessionAndRotatesCsrfWithoutMintingRememberProof() throws Exception {
+ @Test void signupCreatesPasswordSessionAndRotatesCsrfWithRememberProof() throws Exception {
   var principal=new com.danielhw99.auth.security.AuthPrincipal(7L,"new@example.com","New User");
   when(signup.signup(any())).thenReturn(principal.profile());when(login.authenticate(any())).thenReturn(principal);
-  when(remember.login(any(),eq(false),any())).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,null,null));
+  when(remember.login(any(),eq(true),any())).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,null,null));
   var user=new com.danielhw99.user.entity.User("new@example.com","new@example.com","New User","hash","2026-12-01",java.time.LocalDateTime.now());
   org.springframework.test.util.ReflectionTestUtils.setField(user,"id",7L);user.verifyEmail();when(users.findById(7L)).thenReturn(java.util.Optional.of(user));
   var before=mvc.perform(get("/api/v1/auth/csrf")).andReturn();
@@ -149,13 +149,37 @@ class AuthMvcTest {
   org.assertj.core.api.Assertions.assertThat(session.getAttribute(AuthController.AUTHENTICATION_METHOD)).isEqualTo("password");
   org.assertj.core.api.Assertions.assertThat(session.getAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LOGIN_AT)).isNotNull();
   org.assertj.core.api.Assertions.assertThat(session.getAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LAST_SEEN)).isNotNull();
-  verify(login).authenticate(new com.danielhw99.auth.dto.LoginInput("new@example.com","valid password!",false));
-  verify(remember).login(principal,false,"old-browser-proof");
+  verify(login).authenticate(new com.danielhw99.auth.dto.LoginInput("new@example.com","valid password!",true));
+  verify(remember).login(principal,true,"old-browser-proof");
   mvc.perform(get("/api/v1/me").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.id").value("7"));
   mvc.perform(post("/api/v1/auth/logout").session(session).header("X-CSRF-TOKEN",token)).andExpect(status().isForbidden());
   var fresh=mvc.perform(get("/api/v1/auth/csrf").session(session)).andReturn();
   String freshToken=tools.jackson.databind.json.JsonMapper.builder().build().readTree(fresh.getResponse().getContentAsString()).get("token").asText();
   org.assertj.core.api.Assertions.assertThat(freshToken).isNotEqualTo(token);
+ }
+ @Test void appEntryQueryRenewsAnExistingSessionAndDoesNotSetCookiesOnConflict() throws Exception {
+  var principal=new com.danielhw99.auth.security.AuthPrincipal(1L,"entry@example.com","Entry",0,null,"selector");
+  var user=new com.danielhw99.user.entity.User("entry@example.com","entry@example.com","Entry","hash","v1",java.time.LocalDateTime.now());
+  org.springframework.test.util.ReflectionTestUtils.setField(user,"id",1L);user.verifyEmail();when(users.findById(1L)).thenReturn(java.util.Optional.of(user));
+  when(login.authenticate(any())).thenReturn(principal);when(remember.login(any(),anyBoolean(),any())).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,null,null));when(remember.sessionValid(principal)).thenReturn(true);when(remember.current(principal)).thenReturn(principal);
+  var loginResult=mvc.perform(post("/api/v1/auth/login").with(csrf()).contentType("application/json").content("{\"email\":\"entry@example.com\",\"password\":\"valid password!\"}")).andExpect(status().isOk()).andReturn();
+  var session=(org.springframework.mock.web.MockHttpSession)loginResult.getRequest().getSession(false);
+  mvc.perform(post("/api/v1/auth/session").session(session).with(csrf())).andExpect(status().isOk()).andExpect(header().doesNotExist("Set-Cookie"));
+  verify(remember,never()).enter(any(),any());
+  when(remember.enter(principal,"old")).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,"renewed",java.time.Instant.now().plusSeconds(30L*86400)));
+  mvc.perform(post("/api/v1/auth/session?entry=true").session(session).with(csrf()).cookie(new jakarta.servlet.http.Cookie("MS_REMEMBER","old")))
+    .andExpect(status().isOk()).andExpect(header().string("Set-Cookie",org.hamcrest.Matchers.containsString("MS_REMEMBER=renewed")));
+  doThrow(new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.CONFLICT)).when(remember).enter(principal,"old");
+  mvc.perform(post("/api/v1/auth/session?entry=true").session(session).with(csrf()).cookie(new jakarta.servlet.http.Cookie("MS_REMEMBER","old")))
+    .andExpect(status().isConflict()).andExpect(header().doesNotExist("Set-Cookie"));
+  mvc.perform(post("/api/v1/auth/session?entry=true").session(session)).andExpect(status().isForbidden());
+ }
+ @Test void appEntryWithoutSessionUsesRenewingRestore() throws Exception {
+  var principal=new com.danielhw99.auth.security.AuthPrincipal(1L,"entry@example.com","Entry");
+  when(remember.restore("old",true)).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,"renewed",java.time.Instant.now().plusSeconds(30L*86400)));
+  mvc.perform(post("/api/v1/auth/session?entry=true").with(csrf()).cookie(new jakarta.servlet.http.Cookie("MS_REMEMBER","old")))
+    .andExpect(status().isOk()).andExpect(jsonPath("$.id").value("1"));
+  verify(remember).restore("old",true);verify(remember,never()).restore("old");
  }
  private static String validSignup(){return """
   {"email":"new@example.com","nickname":"New User","password":"valid password!",
@@ -179,7 +203,7 @@ class AuthMvcTest {
   var principal=new com.danielhw99.auth.security.AuthPrincipal(7L,"new@example.com","New User");
   when(signup.signup(any())).thenReturn(principal.profile());
   when(login.authenticate(any())).thenThrow(new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.UNAUTHENTICATED)).thenReturn(principal);
-  when(remember.login(any(),eq(false),any())).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,null,null));
+  when(remember.login(any(),anyBoolean(),any())).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,null,null));
   var session=new org.springframework.mock.web.MockHttpSession();String before=session.getId();
   mvc.perform(post("/api/v1/auth/signup").session(session).with(csrf()).contentType("application/json").content(validSignup()))
    .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
@@ -193,7 +217,7 @@ class AuthMvcTest {
  @Test void duplicateSignupDoesNotReplaceTheAlreadyCreatedSession() throws Exception {
   var principal=new com.danielhw99.auth.security.AuthPrincipal(7L,"new@example.com","New User");
   when(signup.signup(any())).thenReturn(principal.profile()).thenThrow(new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.EMAIL_ALREADY_EXISTS));
-  when(login.authenticate(any())).thenReturn(principal);when(remember.login(any(),eq(false),any())).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,null,null));
+  when(login.authenticate(any())).thenReturn(principal);when(remember.login(any(),eq(true),any())).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,null,null));
   var user=new com.danielhw99.user.entity.User("new@example.com","new@example.com","New User","hash","2026-12-01",java.time.LocalDateTime.now());org.springframework.test.util.ReflectionTestUtils.setField(user,"id",7L);user.verifyEmail();when(users.findById(7L)).thenReturn(java.util.Optional.of(user));
   var session=new org.springframework.mock.web.MockHttpSession();mvc.perform(post("/api/v1/auth/signup").session(session).with(csrf()).contentType("application/json").content(validSignup())).andExpect(status().isCreated());String id=session.getId();
   var fresh=mvc.perform(get("/api/v1/auth/csrf").session(session)).andReturn();String token=tools.jackson.databind.json.JsonMapper.builder().build().readTree(fresh.getResponse().getContentAsString()).get("token").asText();

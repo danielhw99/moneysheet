@@ -56,7 +56,28 @@ public class RememberLoginService {
   if(!user.isEmailVerified()||user.getSessionVersion()!=principal.sessionVersion())throw new ApiException(ErrorCode.UNAUTHENTICATED);
   return AuthPrincipal.from(user).withRememberSelector(principal.rememberSelector());
  }
- @Transactional public RememberGrant restore(String cookie){
+ /** Only an explicit app entry renews the inactivity window; ordinary validation stays read-only. */
+ @Transactional public RememberGrant enter(AuthPrincipal principal,String cookie){
+  var user=users.findWithLockingById(principal.userId()).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED));
+  if(!user.isEmailVerified()||user.getSessionVersion()!=principal.sessionVersion())throw new ApiException(ErrorCode.UNAUTHENTICATED);
+  var current=AuthPrincipal.from(user).withRememberSelector(principal.rememberSelector());
+  if(principal.rememberSelector()==null)return new RememberGrant(current,null,null);
+  var selector=RememberProof.selectorBytes(principal.rememberSelector()).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED));
+  var token=tokens.findLocked(selector).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED));
+  var now=clock.instant();
+  if(!token.getUser().getId().equals(user.getId())||!token.active(now,user.getSessionVersion()))throw new ApiException(ErrorCode.UNAUTHENTICATED);
+  var proof=RememberProof.parse(cookie);
+  // A valid session alone cannot mint a new persistent credential or replace another browser cookie.
+  if(proof.isEmpty()||!proof.get().selectorText().equals(principal.rememberSelector()))return new RememberGrant(current,null,null);
+  if(!token.matches(proof.get())){
+   if(token.previousMatches(proof.get())&&token.previousWithinGrace(now))throw new ApiException(ErrorCode.CONFLICT);
+   throw new ApiException(ErrorCode.UNAUTHENTICATED);
+  }
+  var next=proof.get().next();token.rotate(next,now);token.renew(now);tokens.flush();
+  return new RememberGrant(current,next.cookie(),token.expiresAt());
+ }
+ @Transactional public RememberGrant restore(String cookie){return restore(cookie,false);}
+ @Transactional public RememberGrant restore(String cookie,boolean entry){
   var proof=RememberProof.parse(cookie).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED));
   var locked=lockOwners(null,cookie);
   var token=tokens.findLocked(proof.selector()).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED));
@@ -66,7 +87,7 @@ public class RememberLoginService {
    if(token.previousMatches(proof)&&token.previousWithinGrace(clock.instant()))throw new ApiException(ErrorCode.CONFLICT);
    throw new ApiException(ErrorCode.UNAUTHENTICATED);
   }
-  var next=proof.next();token.rotate(next,clock.instant());tokens.flush();
+  var next=proof.next();token.rotate(next,clock.instant());if(entry)token.renew(clock.instant());tokens.flush();
   return new RememberGrant(AuthPrincipal.from(user).withRememberSelector(proof.selectorText()),next.cookie(),token.expiresAt());
  }
 }
