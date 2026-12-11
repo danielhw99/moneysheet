@@ -35,6 +35,7 @@ public class RememberLoginToken {
  public boolean previousMatches(RememberProof proof){return MessageDigest.isEqual(selector,proof.selector())&&previousValidatorHash!=null&&MessageDigest.isEqual(previousValidatorHash,proof.hash());}
  public boolean previousWithinGrace(Instant now){return previousValidUntil!=null&&utc(now).isBefore(previousValidUntil);}
  public void rotate(RememberProof next,Instant now){previousValidatorHash=validatorHash;previousValidUntil=utc(now.plusSeconds(10));validatorHash=next.hash();rotatedAt=utc(now);}
+ public void renew(Instant now){expiresAt=utc(now.plusSeconds(30L*86400));}
  public void revoke(Instant now){revokedAt=utc(now);}
  @Override public String toString(){return "RememberLoginToken[REDACTED]";}
 }

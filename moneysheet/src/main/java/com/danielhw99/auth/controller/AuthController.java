@@ -56,11 +56,11 @@ public class AuthController {
 
     @PostMapping("/signup")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary="회원가입", description="동일 이메일의 인증 성공 증명 verificationToken이 필수이며 한 번만 소비합니다. 성공 후 기존 비밀번호 로그인 경로로 세션을 생성합니다. 응답은 201 Profile이며 세션 ID가 교체되고 기존 CSRF는 폐기되므로 다시 취득해야 합니다. 새 로그인 유지 증명은 발급하지 않습니다. 가입 DB 커밋 이후 로그인 단계가 실패할 수 있으며 이때는 재가입 대신 기존 이메일 로그인으로 복구합니다. 이용약관 termsVersion과 개인정보처리방침 privacyPolicyVersion은 각각 2026-12-01입니다. termsAgreed, privacyAgreed, ageConfirmed는 모두 true여야 합니다. ageConfirmed는 만 14세 이상이라는 자기 확인이며 나이 인증이나 생년월일 수집이 아닙니다. 필수 확인 누락/거짓값 또는 문서 버전 불일치는 400 VALIDATION과 해당 필드 오류로 거부되며 인증 증명을 소비하지 않습니다.")
+    @Operation(summary="회원가입", description="동일 이메일의 인증 성공 증명 verificationToken이 필수이며 한 번만 소비합니다. 성공 후 기존 비밀번호 로그인 경로로 세션을 생성합니다. 응답은 201 Profile이며 세션 ID가 교체되고 기존 CSRF는 폐기되므로 다시 취득해야 합니다. 가입 성공 시 로그인 유지 증명도 발급합니다. 가입 DB 커밋 이후 로그인 단계가 실패할 수 있으며 이때는 재가입 대신 기존 이메일 로그인으로 복구합니다. 이용약관 termsVersion과 개인정보처리방침 privacyPolicyVersion은 각각 2026-12-01입니다. termsAgreed, privacyAgreed, ageConfirmed는 모두 true여야 합니다. ageConfirmed는 만 14세 이상이라는 자기 확인이며 나이 인증이나 생년월일 수집이 아닙니다. 필수 확인 누락/거짓값 또는 문서 버전 불일치는 400 VALIDATION과 해당 필드 오류로 거부되며 인증 증명을 소비하지 않습니다.")
     public Profile signup(@Valid @RequestBody SignupInput input, HttpServletRequest request, HttpServletResponse response) {
         signup.signup(input);
         // Reuse password verification, owner/version locking, cookie cleanup and session establishment.
-        return login(new LoginInput(input.email(), input.password(), false), request, response);
+        return login(new LoginInput(input.email(), input.password(), true), request, response);
     }
 
     @PostMapping("/login")
@@ -71,12 +71,17 @@ public class AuthController {
     }
 
     @PostMapping("/session")
-    @Operation(summary="로그인 유지 세션 복원",description="본문 없이 MS_REMEMBER 쿠키와 CSRF로 복원합니다. 성공 시 증명 교체, 직전 증명10초 내 중복409, 만료·무효401. 성공 후 CSRF 재취득. 실패401/409는 유지 쿠키를 삭제하지 않습니다.")
-    public Profile restore(HttpServletRequest request,HttpServletResponse response) throws java.io.IOException {
+    @Operation(summary="로그인 유지 세션 복원",description="본문 없이 MS_REMEMBER 쿠키와 CSRF로 복원합니다. entry=true는 앱 진입으로 검증한 증명의 만료를 현재+30일로 갱신합니다. 생략/false는 기간을 연장하지 않습니다. 성공 시 증명 교체, 직전 증명10초 내 중복409, 만료·무효401. 성공 후 CSRF 재취득. 실패401/409는 유지 쿠키를 삭제하지 않습니다.")
+    public Profile restore(@org.springframework.web.bind.annotation.RequestParam(defaultValue="false") boolean entry,HttpServletRequest request,HttpServletResponse response) throws java.io.IOException {
         if(request.getInputStream().read()!=-1)throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.VALIDATION);
         var auth=SecurityContextHolder.getContext().getAuthentication();
-        if(auth!=null && auth.getPrincipal() instanceof com.danielhw99.auth.security.AuthPrincipal principal)return remember.current(principal).profile();
-        return establish(remember.restore(rememberCookies.read(request)),request,response);
+        if(auth!=null && auth.getPrincipal() instanceof com.danielhw99.auth.security.AuthPrincipal principal){
+            if(!entry)return remember.current(principal).profile();
+            var grant=remember.enter(principal,rememberCookies.read(request));
+            if(grant.cookieValue()!=null)rememberCookies.write(response,grant);
+            return grant.principal().profile();
+        }
+        return establish(entry?remember.restore(rememberCookies.read(request),true):remember.restore(rememberCookies.read(request)),request,response);
     }
 
     public static final String AUTHENTICATION_METHOD = AuthController.class.getName()+".method";
