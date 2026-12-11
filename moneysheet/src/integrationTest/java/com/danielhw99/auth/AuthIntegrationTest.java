@@ -152,6 +152,7 @@ class AuthIntegrationTest {
   var created=mvc.perform(post("/api/v1/auth/signup").session(session).header("X-CSRF-TOKEN",token).contentType("application/json").content(payload))
     .andExpect(status().isCreated()).andExpect(jsonPath("$.email").value("integration@example.com")).andReturn();
   assertThat(created.getResponse().getCookie("MS_REMEMBER")).isNotNull();
+  assertThat(created.getResponse().getCookie("MS_REMEMBER").getMaxAge()).isPositive();
   String createdId=mapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
   mvc.perform(get("/api/v1/me").session(session)).andExpect(status().isOk())
     .andExpect(jsonPath("$.id").value(createdId)).andExpect(jsonPath("$.email").value("integration@example.com"))
@@ -218,7 +219,7 @@ class AuthIntegrationTest {
    assertThat(afterSignup).isNotEqualTo(before);
    var signedUp=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/me")).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
    assertThat(signedUp.statusCode()).isEqualTo(200);assertThat(mapper.readTree(signedUp.body()).get("email").asText()).isEqualTo("http@example.com");
-   assertThat(signupResponse.headers().allValues("set-cookie")).anySatisfy(value->assertThat(value).contains("MS_REMEMBER=;","Max-Age=0"));
+   assertThat(signupResponse.headers().allValues("set-cookie")).anySatisfy(value->assertThat(value).contains("MS_REMEMBER=").doesNotContain("MS_REMEMBER=;","Max-Age=0"));
    var stale=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/auth/logout")).header("X-CSRF-TOKEN",token).POST(java.net.http.HttpRequest.BodyPublishers.noBody()).build(),java.net.http.HttpResponse.BodyHandlers.ofString());assertThat(stale.statusCode()).isEqualTo(403);
    var postSignupCsrf=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/auth/csrf")).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
    token=mapper.readTree(postSignupCsrf.body()).get("token").asText();
