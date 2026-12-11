@@ -20,6 +20,8 @@ public class BannerAdminAccess {
         if (!properties.isEnabled() || properties.getAdminPort() == 0
                 || request.getLocalPort() != properties.getAdminPort()) throw new ApiException(ErrorCode.NOT_FOUND);
         if (user == null) throw new ApiException(ErrorCode.UNAUTHENTICATED);
+        var session=request.getSession(false);
+        if (session!=null && "google".equals(session.getAttribute(com.danielhw99.auth.controller.AuthController.AUTHENTICATION_METHOD))) throw new ApiException(ErrorCode.FORBIDDEN);
         if (user.rememberSelector() != null || !memberships.isActive(user.userId()))
             throw new ApiException(ErrorCode.FORBIDDEN);
     }

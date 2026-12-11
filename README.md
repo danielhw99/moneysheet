@@ -313,3 +313,20 @@ URL은 RESTful API 설계 가이드에 따라 작성합니다.
 
 </div>
 </details>
+
+
+## Google 가입·로그인 (개발 중)
+
+기존 이메일 가입/로그인을 유지하면서 서버의 Spring OAuth2 Client로 Google OIDC를 처리합니다. 기능 기본값은 off입니다. API status의 enabled가 true일 때만 FE에 Google 진입을 표시합니다. Google-only 가입은 별도 앱 비밀번호 없이 닉네임·필수 동의·만14세 확인을 받으며, 기존 이메일이 같아도 자동 연결하지 않습니다. 기존 계정 로그인·현재 비밀번호 확인 후 Google을 명시적으로 연결합니다.
+
+- 예정 V20: users.password_hash nullable 및 google_accounts(subject/user 고유 제약, 사용자 삭제 cascade). 애플리케이션 시작은 자동 migrate하지 않습니다.
+- 설정: GOOGLE_AUTH_ENABLED(기본false), GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI. Secret을 FE/VITE_ 변수·Git·명령행 인수·로그에 넣지 않습니다.
+- 개발 redirect: http://127.0.0.1:8460/api/v1/auth/google/callback. 운영은 별도 웹 클라이언트와 서비스 HTTPS callback을 사용합니다.
+- Google의 state/nonce·PKCE, 기존 세션/CSRF, 본인 확인·연결 충돌·관리자 접근 경계를 검증합니다. Google 토큰을 FE나 DB에 저장하지 않습니다.
+- 주요 API: GET /api/v1/auth/google/status, POST /api/v1/auth/google/start, POST /api/v1/auth/google/signup, POST /api/v1/auth/google/cancel, GET /api/v1/me/authentication-methods, POST /api/v1/me/google-account/unlink, POST /api/v1/me/google-deletion.
+- signup 입력: nickname, termsAgreed/termsVersion, privacyAgreed/privacyPolicyVersion, ageConfirmed, 필요 시 verificationToken. Google이 현재 소유를 보증하지 않는 외부 이메일은 앱 이메일 인증을 추가로 받습니다.
+- Google-only 탈퇴: purpose=reauth로 Google을 다시 확인하고5분 이내에 별도 탈퇴 요청·동의를 제출합니다. callback 자체는 삭제하지 않습니다. 마지막 로그인 방법 해제는 거부합니다. 기존 비밀번호 계정은 기존 탈퇴 경로를 유지합니다.
+- Windows 개발 자격 증명은 moneysheet/scripts/Set-GoogleDevelopmentCredential.ps1에서 직접 입력합니다. 사용자 범위 DPAPI로 GoogleDrive/Git 밖에 암호화 저장하며 다른 PC로 그대로 이동해 사용하지 않습니다. 도구는 DB를 시작하거나 변경하지 않습니다.
+- 격리 테스트: GoogleMySqlIntegrationTest는 새 loopback MySQL에서 V19→V20 보존·동시 가입·탈퇴 정리를 검증합니다. GoogleSecurityTest는 실제 보안 필터에서 state/nonce/PKCE와 잘못된 state 거부를 검증하며 실제 Google 로그인 완료를 뜻하지 않습니다.
+
+DB 적용과 운영 활성화는 별도 절차입니다. Google Cloud 설정, 실제 Android/iOS 브라우저·PWA 왕복, 개인정보 고지/동의 버전 대조를 마치기 전에 운영 기능을 켜지 않습니다.

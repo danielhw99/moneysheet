@@ -15,6 +15,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private static final RequestMatcher RESTORE=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST,"/api/v1/auth/session");
     private static final RequestMatcher SIGNUP = PathPatternRequestMatcher.withDefaults()
             .matcher(HttpMethod.POST,"/api/v1/auth/signup");
+    private static final RequestMatcher GOOGLE_START=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST,"/api/v1/auth/google/start");
+    private static final RequestMatcher GOOGLE_SIGNUP=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST,"/api/v1/auth/google/signup");
+    private static final RequestMatcher GOOGLE_CALLBACK=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET,"/api/v1/auth/google/callback");
     private final AuthRateLimiter limiter;
     private static final RequestMatcher SEND = PathPatternRequestMatcher.withDefaults()
             .matcher(HttpMethod.POST,"/api/v1/auth/email-verifications");
@@ -24,9 +27,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     public AuthRateLimitFilter(AuthRateLimiter limiter,SecurityErrorWriter errors) { this.limiter=limiter;this.errors=errors; }
     @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)
             throws ServletException,IOException {
-        boolean signup=SIGNUP.matches(request);
+        boolean signup=SIGNUP.matches(request)||GOOGLE_SIGNUP.matches(request);
         boolean confirm=CONFIRM.matches(request);
-        if(RESTORE.matches(request) || signup || LOGIN.matches(request) || SEND.matches(request) || confirm) {
+        if(RESTORE.matches(request) || signup || LOGIN.matches(request) || SEND.matches(request) || confirm || GOOGLE_START.matches(request) || GOOGLE_CALLBACK.matches(request)) {
             try {
                 if(RESTORE.matches(request)) limiter.restoreRequest(request.getRemoteAddr());
                 else if(SEND.matches(request) || confirm) limiter.verificationRequest(request.getRemoteAddr(),confirm);

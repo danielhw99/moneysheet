@@ -74,3 +74,9 @@ moneysheet:
     storage-root: ${BANNER_STORAGE_ROOT:/var/lib/moneysheet/banners}
     max-storage-bytes: ${BANNER_MAX_STORAGE_BYTES:134217728}
     allowed-external-hosts: ${BANNER_ALLOWED_EXTERNAL_HOSTS:}
+
+  google:
+    enabled: ${GOOGLE_AUTH_ENABLED:false}
+    client-id: ${GOOGLE_CLIENT_ID:}
+    client-secret: ${GOOGLE_CLIENT_SECRET:}
+    redirect-uri: ${GOOGLE_REDIRECT_URI:http://127.0.0.1:8460/api/v1/auth/google/callback}

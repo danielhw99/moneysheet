@@ -28,8 +28,21 @@ public class AvatarNormalizer {
             throw invalid("JPEG 또는 PNG 사진을 선택해 주세요.");
         if (!permits.tryAcquire()) throw new ApiException(ErrorCode.RATE_LIMITED, 1L);
         try (var source = file.getInputStream()) {
-            byte[] bytes = source.readNBytes(MAX_UPLOAD_BYTES + 1);
-            if (bytes.length == 0 || bytes.length > MAX_UPLOAD_BYTES) throw invalid("사진은 5MiB 이하로 선택해 주세요.");
+            return normalizeInternal(source.readNBytes(MAX_UPLOAD_BYTES + 1), type);
+        } catch (IOException failure) {
+            throw invalid("사진을 읽을 수 없어요. 정상적인 JPEG 또는 PNG 파일을 선택해 주세요.");
+        } finally { permits.release(); }
+    }
+    public byte[] normalize(byte[] bytes, String type) {
+        if (!permits.tryAcquire()) throw new ApiException(ErrorCode.RATE_LIMITED, 1L);
+        try { return normalizeInternal(bytes, type); } finally { permits.release(); }
+    }
+    private byte[] normalizeInternal(byte[] bytes, String type) {
+        if (bytes == null || bytes.length == 0 || bytes.length > MAX_UPLOAD_BYTES)
+            throw invalid("사진은 비어 있지 않은 5MiB 이하 파일로 선택해 주세요.");
+        if (!"image/jpeg".equals(type) && !"image/png".equals(type))
+            throw invalid("JPEG 또는 PNG 사진을 선택해 주세요.");
+        try {
             try (var input = new MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(bytes))) {
                 var readers = ImageIO.getImageReaders(input);
                 if (!readers.hasNext()) throw invalid("정상적인 JPEG 또는 PNG 사진을 선택해 주세요.");
@@ -67,7 +80,7 @@ public class AvatarNormalizer {
             }
         } catch (IOException | IllegalArgumentException failure) {
             throw invalid("사진을 읽을 수 없어요. 정상적인 JPEG 또는 PNG 파일을 선택해 주세요.");
-        } finally { permits.release(); }
+        }
     }
     private ApiException invalid(String message) { return new ApiException(ErrorCode.VALIDATION, "file", message); }
 }

@@ -58,7 +58,7 @@ public class User extends BaseEntity {
     @Column(name = "nickname", nullable = false, length = 50)
     private String nickname;
 
-    @Column(name = "password_hash", nullable = false, length = 255)
+    @Column(name = "password_hash", length = 255)
     private String passwordHash;
 
     @Column(name = "privacy_policy_version", nullable = false, length = 50)
@@ -105,6 +105,9 @@ public class User extends BaseEntity {
     private boolean emailVerified;
     public boolean isEmailVerified(){return emailVerified;}
     public void verifyEmail(){emailVerified=true;}
+
+    public boolean hasPassword() { return passwordHash != null; }
+    public void invalidateSessions() { sessionVersion = Math.incrementExact(sessionVersion); }
 
     public long getSessionVersion() { return sessionVersion; }
     public void rename(String nickname) { this.nickname = nickname; }
