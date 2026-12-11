@@ -60,4 +60,16 @@ class GoogleMySqlIntegrationTest {
   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM google_accounts WHERE subject='mysql-race'",Integer.class)).isEqualTo(1);
   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email_key=?",Integer.class,identity.email())).isEqualTo(1);
  }
+ @Test void chosenGooglePhotoUsesOurAvatarStorageAndIsDeletedOnWithdrawal()throws Exception {
+  var source=new java.awt.image.BufferedImage(4,4,java.awt.image.BufferedImage.TYPE_INT_RGB);var output=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(source,"png",output);
+  byte[] image=new com.danielhw99.user.service.AvatarNormalizer().normalize(output.toByteArray(),"image/png");
+  var identity=new GoogleIdentity("mysql-profile","google-mysql-profile@gmail.com",true,"Google Name",image);
+  var input=new GoogleInputs.Signup("Edited Name",true,"2026-12-01",true,"2026-12-01",true,null,true);
+  var principal=google.signup(identity,input);
+  assertThat(jdbc.queryForObject("SELECT nickname FROM users WHERE id=?",String.class,principal.userId())).isEqualTo("Edited Name");
+  assertThat(jdbc.queryForObject("SELECT avatar_version FROM users WHERE id=?",String.class,principal.userId())).hasSize(32);
+  assertThat(jdbc.queryForObject("SELECT image_data FROM user_profile_images WHERE user_id=?",byte[].class,principal.userId())).containsExactly(image);
+  account.deleteGoogleAccount(principal.userId(),principal.sessionVersion());
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_profile_images WHERE user_id=?",Integer.class,principal.userId())).isZero();
+ }
 }

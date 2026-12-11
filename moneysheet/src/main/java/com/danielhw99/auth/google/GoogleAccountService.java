@@ -1,5 +1,7 @@
 package com.danielhw99.auth.google;
+import java.util.UUID;
 import java.time.Clock;
+import com.danielhw99.user.repository.AvatarImageRepository;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import com.danielhw99.auth.email.EmailVerificationService;
@@ -21,11 +23,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class GoogleAccountService {
  private final UserRepository users;private final GoogleAccountRepository accounts;private final PasswordEncoder encoder;
  private final AuthRateLimiter limiter;private final RememberLoginService remember;private final EmailVerificationService verification;
- private final AdminMembershipRepository admins;private final Clock clock;private final String terms;private final String privacy;
+ private final AdminMembershipRepository admins;private final AvatarImageRepository images;private final Clock clock;private final String terms;private final String privacy;
  public GoogleAccountService(UserRepository users,GoogleAccountRepository accounts,PasswordEncoder encoder,AuthRateLimiter limiter,
-  RememberLoginService remember,EmailVerificationService verification,AdminMembershipRepository admins,Clock clock,
+  RememberLoginService remember,EmailVerificationService verification,AdminMembershipRepository admins,AvatarImageRepository images,Clock clock,
   @Value("${moneysheet.auth.terms-version:2026-12-01}") String terms,@Value("${moneysheet.auth.privacy-policy-version:2026-12-01}") String privacy) {
-  this.users=users;this.accounts=accounts;this.encoder=encoder;this.limiter=limiter;this.remember=remember;this.verification=verification;this.admins=admins;this.clock=clock;this.terms=terms;this.privacy=privacy;
+  this.images=images;this.users=users;this.accounts=accounts;this.encoder=encoder;this.limiter=limiter;this.remember=remember;this.verification=verification;this.admins=admins;this.clock=clock;this.terms=terms;this.privacy=privacy;
  }
  public record Methods(boolean passwordEnabled,boolean googleLinked,String googleEmail) { }
  @Transactional(readOnly=true) public Methods methods(Long id){User user=require(id);var account=accounts.findByUserId(id);return new Methods(user.hasPassword(),account.isPresent(),account.map(GoogleAccount::getEmail).orElse(null));}
@@ -51,7 +53,7 @@ public class GoogleAccountService {
   if(!identity.authoritativeEmail())verification.consume(identity.email(),input.verificationToken());
   var now=LocalDateTime.ofInstant(clock.instant(),ZoneOffset.UTC);
   User user=new User(identity.email(),identity.email(),nickname,null,privacy,now);user.recordSignupConfirmations(terms,now);user.verifyEmail();user.initializePaymentMethods();
-  try{users.saveAndFlush(user);accounts.saveAndFlush(new GoogleAccount(user,identity));return AuthPrincipal.from(user);}
+  try{users.saveAndFlush(user);accounts.saveAndFlush(new GoogleAccount(user,identity));if(input.useGooglePhoto()&&identity.hasPhoto()){images.save(user.getId(),identity.photo());user.setAvatarVersion(UUID.randomUUID().toString().replace("-",""));}return AuthPrincipal.from(user);}
   catch(DataIntegrityViolationException duplicate){throw new ApiException(ErrorCode.CONFLICT);}
  }
  @Transactional public AuthPrincipal link(Long id,long version,GoogleIdentity identity){

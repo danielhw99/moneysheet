@@ -16,7 +16,7 @@ public class GoogleSecurityConfiguration {
   return new InMemoryClientRegistrationRepository(ClientRegistration.withRegistrationId("google")
    .clientId(properties.clientId()).clientSecret(properties.clientSecret()).clientName("Google")
    .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC).authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-   .redirectUri(properties.redirectUri().toASCIIString()).scope("openid","email")
+   .redirectUri(properties.redirectUri().toASCIIString()).scope("openid","email","profile")
    .authorizationUri("https://accounts.google.com/o/oauth2/v2/auth").tokenUri("https://oauth2.googleapis.com/token")
    .jwkSetUri("https://www.googleapis.com/oauth2/v3/certs").issuerUri("https://accounts.google.com")
    .userInfoUri("https://openidconnect.googleapis.com/v1/userinfo").userNameAttributeName("sub").build());

@@ -21,7 +21,7 @@ class GoogleFlowStoreTest {
  }
  @Test void pendingSignupAndReauthenticationExpireAndNewFlowClearsProof(){
   Clock clock=mock(Clock.class);Instant now=Instant.parse("2026-12-11T00:00:00Z");when(clock.instant()).thenReturn(now);
-  var store=new GoogleFlowStore(clock);var session=new MockHttpSession();var identity=new GoogleIdentity("subject","person@gmail.com",true);
+  var store=new GoogleFlowStore(clock);var session=new MockHttpSession();var identity=new GoogleIdentity("subject","person@gmail.com",true,"Name",new byte[]{1,2});
   store.result(session,"reauthenticated",identity,7L,2,false);assertThat(store.result(session,false).owner()).isEqualTo(7L);
   store.begin(session,"link",7L,2,false);assertThat(store.result(session,false)).isNull();
   store.result(session,"signup_required",identity,null,0,false);when(clock.instant()).thenReturn(now.plusSeconds(300));assertThat(store.result(session,false)).isNull();

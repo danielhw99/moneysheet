@@ -21,8 +21,8 @@ import org.springframework.stereotype.Component;
 @Component @ConditionalOnProperty(name="moneysheet.google.enabled",havingValue="true")
 public class GoogleSecurityConfigurer {
  private final ClientRegistrationRepository clients;private final GoogleFlowStore flows;private final GoogleProperties properties;
- private final GoogleAccountService accounts;private final AuthController authentication;private final HttpSessionSecurityContextRepository contexts;private final BannerProperties banners;
- public GoogleSecurityConfigurer(ClientRegistrationRepository clients,GoogleFlowStore flows,GoogleProperties properties,GoogleAccountService accounts,AuthController authentication,HttpSessionSecurityContextRepository contexts,BannerProperties banners){this.clients=clients;this.flows=flows;this.properties=properties;this.accounts=accounts;this.authentication=authentication;this.contexts=contexts;this.banners=banners;}
+ private final GoogleAccountService accounts;private final AuthController authentication;private final HttpSessionSecurityContextRepository contexts;private final BannerProperties banners;private final GoogleProfileImageService images;
+ public GoogleSecurityConfigurer(ClientRegistrationRepository clients,GoogleFlowStore flows,GoogleProperties properties,GoogleAccountService accounts,AuthController authentication,HttpSessionSecurityContextRepository contexts,BannerProperties banners,GoogleProfileImageService images){this.images=images;this.clients=clients;this.flows=flows;this.properties=properties;this.accounts=accounts;this.authentication=authentication;this.contexts=contexts;this.banners=banners;}
  public void configure(HttpSecurity http)throws Exception {
   var delegate=new DefaultOAuth2AuthorizationRequestResolver(clients,"/api/v1/auth/google/authorization");
   delegate.setAuthorizationRequestCustomizer(builder->{OAuth2AuthorizationRequestCustomizers.withPkce().accept(builder);builder.additionalParameters(parameters->parameters.put("prompt","select_account"));});
@@ -44,7 +44,11 @@ public class GoogleSecurityConfigurer {
      var flow=flows.flow(request.getSession(false),true);var identity=GoogleIdentity.verified((OidcUser)auth.getPrincipal());clearAuthentication(request,response);
      if("login".equals(flow.purpose())){
       var principal=accounts.signIn(identity);
-      if(principal==null)flows.result(request.getSession(),accounts.emailExists(identity.email())?"link_required":"signup_required",identity,null,0,flow.rememberMe());
+      if(principal==null){
+       boolean existingEmail=accounts.emailExists(identity.email());
+       if(!existingEmail){Object picture=((OidcUser)auth.getPrincipal()).getClaims().get("picture");identity=identity.withPhoto(images.load(picture instanceof String value?value:null));}
+       flows.result(request.getSession(),existingEmail?"link_required":"signup_required",identity,null,0,flow.rememberMe());
+      }
       else{authentication.establishGoogle(principal,flow.rememberMe(),request,response);flows.clear(request.getSession());}
      }else if("link".equals(flow.purpose())){
       var principal=accounts.link(flow.owner(),flow.version(),identity);authentication.establishGoogle(principal,false,request,response);flows.clear(request.getSession());

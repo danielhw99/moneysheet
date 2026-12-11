@@ -22,11 +22,15 @@ public class GoogleController {
  private final GoogleProperties properties;private final GoogleAccountService accounts;private final GoogleFlowStore flows;
  private final AuthController authentication;private final AccountService users;private final BannerProperties banners;
  public GoogleController(GoogleProperties properties,GoogleAccountService accounts,GoogleFlowStore flows,AuthController authentication,AccountService users,BannerProperties banners){this.properties=properties;this.accounts=accounts;this.flows=flows;this.authentication=authentication;this.users=users;this.banners=banners;}
- public record Status(boolean enabled,String status,String email,boolean emailVerificationRequired) { }
+ public record Status(boolean enabled,String status,String email,boolean emailVerificationRequired,String name,boolean hasPhoto,String photoDataUrl) { @Override public String toString(){return "GoogleStatus[REDACTED]";} }
  @GetMapping("/api/v1/auth/google/status")
  public Status status(HttpServletRequest request,HttpServletResponse response){
   response.setHeader("Cache-Control","no-store");var result=flows.result(request.getSession(false),false);
-  return new Status(properties.enabled(),result==null?"idle":result.status(),result==null||result.identity()==null?null:result.identity().email(),result!=null&&result.identity()!=null&&!result.identity().authoritativeEmail());
+  var identity=result==null?null:result.identity();
+  var profile=properties.enabled()&&result!=null&&"signup_required".equals(result.status())?identity:null;
+  boolean hasPhoto=profile!=null&&profile.hasPhoto();
+  return new Status(properties.enabled(),result==null?"idle":result.status(),identity==null?null:identity.email(),identity!=null&&!identity.authoritativeEmail(),
+   profile==null?null:profile.name(),hasPhoto,hasPhoto?"data:image/jpeg;base64,"+java.util.Base64.getEncoder().encodeToString(profile.photo()):null);
  }
  @PostMapping("/api/v1/auth/google/start")
  public Map<String,String> start(@Valid @RequestBody GoogleInputs.Start input,@AuthenticationPrincipal AuthPrincipal principal,HttpServletRequest request){

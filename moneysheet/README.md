@@ -654,3 +654,12 @@ PR #69 리뷰 보완 검증(2026-12-09): Windows 단위332개와 앱/마이그�
 배너 편집에서 추천 팔레트와 직접 컬러 선택으로 배경색을 지정합니다. `backgroundColor`는 엄격한 `#RRGGBB`이며 기본값은 `#fff4df`입니다. 글자는 대비에 맞춰 자동 표시하고 이미지 원본 색은 유지합니다. 앱 소식도 `target.type=external`로 링크를 지정할 수 있으며, HTTPS와 서버의 정확한 허용 호스트 검사는 광고와 동일합니다. 광고는 계속 external만 허용합니다.
 
 BE는 V19 마이그레이션 후 실행해야 합니다. 일반 앱 시작에서는 마이그레이션하지 않습니다. 구 FE가 소식 링크를 거부하므로 새 FE 적용 전에는 소식 external을 게시하지 않습니다. 운영 DB와 배너 게시는 별도 절차로 적용합니다.
+
+
+## Google 가입 프로필 수신 (BE #74)
+
+Google 로그인은 `openid email profile`을 요청합니다. 검증된 OIDC 응답의 `name`은 신규 가입 닉네임 초기값으로 제안하고, `picture`는 허용된 Google 사진 호스트의 HTTPS만 서버에서 읽습니다. 임의 호스트·사용자정보/fragment·비표준 포트·리다이렉트·JPEG/PNG 이외·5MiB 초과·읽기 시간 초과는 거부하며 사진 없이 가입을 계속할 수 있습니다. 기존 AvatarNormalizer로256×256 JPEG 재인코딩 후 원본 URL/이미지는 별도 저장하지 않습니다.
+
+기존 `GET /api/v1/auth/google/status`는 `signup_required`인 본인 가입 대기 세션에만 `name`, `hasPhoto`, `photoDataUrl`(자체 정규화 JPEG data URI)를 제공합니다. 다른 세션·로그인 완료·연결/재인증 결과에는 미리보기를 제공하지 않으며 `Cache-Control: no-store`를 유지합니다. 새 익명 사진 엔드포인트나 인증 matcher는 추가하지 않습니다. Google 사진 URL을 브라우저에 전달하지 않습니다.
+
+`POST /api/v1/auth/google/signup`의 `useGooglePhoto`는 선택 boolean이며 생략 시false입니다. 사용자 확인 후true이고 수신 사진이 있을 때만 기존 user_profile_images와 avatar_version에 같은 가입 트랜잭션으로 저장합니다. 닉네임은 최종 가입 입력을 사용합니다. 기존 회원의 Google 연결/로그인은 닉네임·사진을 덮어쓰지 않으며 탈퇴 시 기존 사진 삭제 경로를 따릅니다. V20 외 추가 migration은 없습니다. Google의 name/picture 누락·실패는 가입 필수 조건이 아닙니다.
