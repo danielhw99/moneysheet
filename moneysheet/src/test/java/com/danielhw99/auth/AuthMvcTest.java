@@ -163,4 +163,41 @@ class AuthMvcTest {
    "termsVersion":"2026-12-01","termsAgreed":true,"ageConfirmed":true,
    "verificationToken":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
   """;}
+
+ @Test void signupFailuresDoNotCreateAuthenticationOrInvokePasswordLogin() throws Exception {
+  for(var code:new com.danielhw99.common.error.ErrorCode[]{com.danielhw99.common.error.ErrorCode.VALIDATION,com.danielhw99.common.error.ErrorCode.EMAIL_ALREADY_EXISTS,com.danielhw99.common.error.ErrorCode.CONFLICT}){
+   doThrow(new com.danielhw99.common.error.ApiException(code)).when(signup).signup(any());
+   var session=new org.springframework.mock.web.MockHttpSession();String before=session.getId();
+   mvc.perform(post("/api/v1/auth/signup").session(session).with(csrf()).contentType("application/json").content(validSignup()))
+    .andExpect(status().is(code.getStatus().value())).andExpect(jsonPath("$.code").value(code.name())).andExpect(header().doesNotExist("Set-Cookie"));
+   org.assertj.core.api.Assertions.assertThat(session.getId()).isEqualTo(before);
+   org.assertj.core.api.Assertions.assertThat(session.getAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY)).isNull();
+  }
+  verifyNoInteractions(login,remember);
+ }
+ @Test void failureAfterSignupCommitDoesNotRetryCreationAndPasswordLoginCanRecover() throws Exception {
+  var principal=new com.danielhw99.auth.security.AuthPrincipal(7L,"new@example.com","New User");
+  when(signup.signup(any())).thenReturn(principal.profile());
+  when(login.authenticate(any())).thenThrow(new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.UNAUTHENTICATED)).thenReturn(principal);
+  when(remember.login(any(),eq(false),any())).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,null,null));
+  var session=new org.springframework.mock.web.MockHttpSession();String before=session.getId();
+  mvc.perform(post("/api/v1/auth/signup").session(session).with(csrf()).contentType("application/json").content(validSignup()))
+   .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+  org.assertj.core.api.Assertions.assertThat(session.getId()).isEqualTo(before);
+  org.assertj.core.api.Assertions.assertThat(session.getAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY)).isNull();
+  var order=org.mockito.Mockito.inOrder(signup,login);order.verify(signup).signup(any());order.verify(login).authenticate(any());verifyNoInteractions(remember);
+  mvc.perform(post("/api/v1/auth/login").session(session).with(csrf()).contentType("application/json").content("{\"email\":\"new@example.com\",\"password\":\"valid password!\"}"))
+   .andExpect(status().isOk()).andExpect(jsonPath("$.id").value("7"));
+  org.assertj.core.api.Assertions.assertThat(session.getId()).isNotEqualTo(before);verify(signup,times(1)).signup(any());
+ }
+ @Test void duplicateSignupDoesNotReplaceTheAlreadyCreatedSession() throws Exception {
+  var principal=new com.danielhw99.auth.security.AuthPrincipal(7L,"new@example.com","New User");
+  when(signup.signup(any())).thenReturn(principal.profile()).thenThrow(new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.EMAIL_ALREADY_EXISTS));
+  when(login.authenticate(any())).thenReturn(principal);when(remember.login(any(),eq(false),any())).thenReturn(new com.danielhw99.auth.remember.RememberGrant(principal,null,null));
+  var user=new com.danielhw99.user.entity.User("new@example.com","new@example.com","New User","hash","2026-12-01",java.time.LocalDateTime.now());org.springframework.test.util.ReflectionTestUtils.setField(user,"id",7L);user.verifyEmail();when(users.findById(7L)).thenReturn(java.util.Optional.of(user));
+  var session=new org.springframework.mock.web.MockHttpSession();mvc.perform(post("/api/v1/auth/signup").session(session).with(csrf()).contentType("application/json").content(validSignup())).andExpect(status().isCreated());String id=session.getId();
+  var fresh=mvc.perform(get("/api/v1/auth/csrf").session(session)).andReturn();String token=tools.jackson.databind.json.JsonMapper.builder().build().readTree(fresh.getResponse().getContentAsString()).get("token").asText();
+  mvc.perform(post("/api/v1/auth/signup").session(session).header("X-CSRF-TOKEN",token).contentType("application/json").content(validSignup())).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
+  org.assertj.core.api.Assertions.assertThat(session.getId()).isEqualTo(id);mvc.perform(get("/api/v1/me").session(session)).andExpect(status().isOk());verify(login,times(1)).authenticate(any());
+ }
 }

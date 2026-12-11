@@ -208,11 +208,19 @@ class AuthIntegrationTest {
    var signupResponse=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/auth/signup"))
      .header("Content-Type","application/json").header("X-CSRF-TOKEN",token).POST(java.net.http.HttpRequest.BodyPublishers.ofString(signupBody)).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
    assertThat(signupResponse.statusCode()).isEqualTo(201);
+   String afterSignup=cookies.getCookieStore().getCookies().stream().filter(c->c.getName().equals("JSESSIONID")).findFirst().orElseThrow().getValue();
+   assertThat(afterSignup).isNotEqualTo(before);
+   var signedUp=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/me")).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+   assertThat(signedUp.statusCode()).isEqualTo(200);assertThat(mapper.readTree(signedUp.body()).get("email").asText()).isEqualTo("http@example.com");
+   assertThat(signupResponse.headers().allValues("set-cookie")).anySatisfy(value->assertThat(value).contains("MS_REMEMBER=;","Max-Age=0"));
+   var stale=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/auth/logout")).header("X-CSRF-TOKEN",token).POST(java.net.http.HttpRequest.BodyPublishers.noBody()).build(),java.net.http.HttpResponse.BodyHandlers.ofString());assertThat(stale.statusCode()).isEqualTo(403);
+   var postSignupCsrf=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/auth/csrf")).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
+   token=mapper.readTree(postSignupCsrf.body()).get("token").asText();
    var loginResponse=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/auth/login"))
      .header("Content-Type","application/json").header("X-CSRF-TOKEN",token).POST(java.net.http.HttpRequest.BodyPublishers.ofString("{\"email\":\"http@example.com\",\"password\":\"http secure pass!\"}")).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
    assertThat(loginResponse.statusCode()).isEqualTo(200);
    String after=cookies.getCookieStore().getCookies().stream().filter(c->c.getName().equals("JSESSIONID")).findFirst().orElseThrow().getValue();
-   assertThat(after).isNotEqualTo(before);
+   assertThat(after).isNotEqualTo(before);assertThat(after).isNotEqualTo(afterSignup);
    var me=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/me")).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
    assertThat(me.statusCode()).isEqualTo(200);assertThat(mapper.readTree(me.body()).get("email").asText()).isEqualTo("http@example.com");
    var fresh=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/v1/auth/csrf")).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
