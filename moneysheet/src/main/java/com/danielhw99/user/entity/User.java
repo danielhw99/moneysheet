@@ -106,6 +106,14 @@ public class User extends BaseEntity {
     public boolean isEmailVerified(){return emailVerified;}
     public void verifyEmail(){emailVerified=true;}
 
+    // Only after authenticated ownership and a purpose-bound new-email proof.
+    public void changeEmail(String emailKey) {
+        this.email = emailKey;
+        this.emailKey = emailKey;
+        this.emailVerified = true;
+        invalidateSessions();
+    }
+
     public boolean hasPassword() { return passwordHash != null; }
     public void invalidateSessions() { sessionVersion = Math.incrementExact(sessionVersion); }
 
