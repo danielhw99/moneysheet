@@ -7,9 +7,10 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import io.swagger.v3.oas.annotations.media.Schema;
 public record LoginInput(
-        @NotBlank @Email @Pattern(regexp="^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$") @Size(max=254) String email,
+        @NotBlank @Email @Pattern(regexp=LoginInput.EMAIL_PATTERN) @Size(max=254) String email,
         @NotNull @Schema(accessMode=Schema.AccessMode.WRITE_ONLY,minLength=1,maxLength=128) String password,
         @Schema(defaultValue="false") boolean rememberMe) {
+    public static final String EMAIL_PATTERN="^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$";
     @com.fasterxml.jackson.annotation.JsonCreator
     public static LoginInput fromJson(@com.fasterxml.jackson.annotation.JsonProperty("email") String email,
             @com.fasterxml.jackson.annotation.JsonProperty("password") String password,

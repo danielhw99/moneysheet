@@ -34,6 +34,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class EmailChangeServiceTest {
+ static final jakarta.validation.ValidatorFactory VALIDATORS=jakarta.validation.Validation.buildDefaultValidatorFactory();
+ @org.junit.jupiter.api.AfterAll static void closeValidators(){VALIDATORS.close();}
  final UserRepository users=mock(UserRepository.class);
  final EmailChangeRepository rows=mock(EmailChangeRepository.class);
  final PasswordEncoder encoder=mock(PasswordEncoder.class);
@@ -42,7 +44,7 @@ class EmailChangeServiceTest {
  final RememberLoginService remember=mock(RememberLoginService.class);
  final EmailChangeNotificationRepository notifications=mock(EmailChangeNotificationRepository.class);
  final MutableClock clock=new MutableClock();
- final EmailChangeService service=new EmailChangeService(users,rows,encoder,mail,google,remember,notifications,new AuthRateLimiter(clock),clock);
+ final EmailChangeService service=new EmailChangeService(users,rows,encoder,mail,google,remember,notifications,new AuthRateLimiter(clock),clock,VALIDATORS.getValidator());
  final User user=new User("old@example.com","old@example.com","Nick","password-hash","v1",LocalDateTime.now());
  final AuthPrincipal principal=new AuthPrincipal(7L,"old@example.com","Nick",0);
  EmailChangeVerification row; String code;
@@ -86,5 +88,15 @@ class EmailChangeServiceTest {
  @Test void unlinkDuringReauthenticationCannotSend(){ReflectionTestUtils.setField(user,"passwordHash",null);var identity=new GoogleIdentity("subject","google@example.com",true);when(google.reauthenticate(7L,0,identity)).thenThrow(new ApiException(ErrorCode.INVALID_CREDENTIALS));assertThatThrownBy(()->service.request(principal,"new@example.com",null,identity)).isInstanceOf(ApiException.class);verifyNoInteractions(mail);}
  @Test void uniqueConstraintRaceIsTranslatedBeforeRevocation(){var proof=proof();doThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate",new java.sql.SQLException("Duplicate entry for key 'users.uq_users_email'","23000",1062))).when(users).flush();assertThatThrownBy(()->service.change(principal,"new@example.com",proof.verificationToken())).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getErrorCode()).isEqualTo(ErrorCode.EMAIL_ALREADY_EXISTS));assertThat(row.consumed).isFalse();verifyNoInteractions(remember,notifications);}
  @Test void guessedCodesDoNotAppearInRecordToString(){assertThat(new EmailChangeInputs.Request("new@example.com","secret").toString()).doesNotContain("secret","example.com");assertThat(new EmailChangeInputs.Confirmation("challenge","123456").toString()).doesNotContain("123456");}
+ @Test void loginIncompatibleAddressesCannotBeRequested(){
+  for(String email:new String[]{"name@localhost","name@.com","bad space@example.com","name@b..com","a".repeat(255)+"@example.com"})
+   assertThatThrownBy(()->service.request(principal,email,"current",null)).as(email).isInstanceOf(ApiException.class);
+  verifyNoInteractions(mail);
+ }
+ @Test void legacyProofCannotPersistLoginIncompatibleAddress(){
+  var proof=proof();row.newEmail="local@localhost";
+  assertThatThrownBy(()->service.change(principal,"local@localhost",proof.verificationToken())).isInstanceOf(ApiException.class);
+  assertThat(user.getEmail()).isEqualTo("old@example.com");assertThat(row.consumed).isFalse();verifyNoInteractions(remember,notifications);
+ }
  static class MutableClock extends Clock {Instant value=Instant.parse("2026-12-11T00:00:00Z");void seconds(long n){value=value.plusSeconds(n);}public ZoneId getZone(){return ZoneOffset.UTC;}public Clock withZone(ZoneId zone){return this;}public Instant instant(){return value;}}
 }

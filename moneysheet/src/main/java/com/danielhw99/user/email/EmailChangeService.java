@@ -1,5 +1,7 @@
 package com.danielhw99.user.email;
 
+import com.danielhw99.auth.dto.LoginInput;
+import jakarta.validation.Validator;
 import com.danielhw99.auth.google.GoogleAccountService;
 import com.danielhw99.auth.google.GoogleIdentity;
 import com.danielhw99.auth.remember.RememberLoginService;
@@ -43,8 +45,9 @@ public class EmailChangeService {
  private final EmailChangeNotificationRepository notifications;
  private final AuthRateLimiter limiter;
  private final Clock clock;
+ private final Validator validator;
  private final SecureRandom random=new SecureRandom();
- public EmailChangeService(UserRepository users,EmailChangeRepository rows,PasswordEncoder encoder,EmailChangeMailSender mail,GoogleAccountService google,RememberLoginService remember,EmailChangeNotificationRepository notifications,AuthRateLimiter limiter,Clock clock){this.users=users;this.rows=rows;this.encoder=encoder;this.mail=mail;this.google=google;this.remember=remember;this.notifications=notifications;this.limiter=limiter;this.clock=clock;}
+ public EmailChangeService(UserRepository users,EmailChangeRepository rows,PasswordEncoder encoder,EmailChangeMailSender mail,GoogleAccountService google,RememberLoginService remember,EmailChangeNotificationRepository notifications,AuthRateLimiter limiter,Clock clock,Validator validator){this.users=users;this.rows=rows;this.encoder=encoder;this.mail=mail;this.google=google;this.remember=remember;this.notifications=notifications;this.limiter=limiter;this.clock=clock;this.validator=validator;}
 
  @Transactional
  public Sent request(AuthPrincipal principal,String newEmail,String password,GoogleIdentity identity){
@@ -97,7 +100,11 @@ public class EmailChangeService {
   if(email.equals(user.getEmailKey()))throw new ApiException(ErrorCode.VALIDATION,"newEmail","현재와 다른 이메일 주소를 입력해 주세요.");
   if(users.existsByEmailKey(email))throw new ApiException(ErrorCode.EMAIL_ALREADY_EXISTS);
  }
- private static String normalize(String email){if(email==null||email.isBlank())throw new ApiException(ErrorCode.VALIDATION);return email.strip().toLowerCase(Locale.ROOT);}
+ private String normalize(String email){
+  String normalized=email==null?null:email.strip().toLowerCase(Locale.ROOT);
+  if(!validator.validateValue(LoginInput.class,"email",normalized).isEmpty())throw new ApiException(ErrorCode.VALIDATION,"newEmail","올바른 이메일 주소를 입력해 주세요.");
+  return normalized;
+ }
  private static void limited(Instant now,Instant until){throw new ApiException(ErrorCode.RATE_LIMITED,Math.max(1,Duration.between(now,until).toSeconds()+1));}
  private static ApiException invalidCode(){return new ApiException(ErrorCode.VALIDATION,"code","인증번호가 올바르지 않거나 만료됐어요. 새 번호를 요청해 주세요.");}
  private static ApiException invalidProof(){return new ApiException(ErrorCode.VALIDATION,"verificationToken","본인 확인과 새 이메일 인증을 다시 진행해 주세요.");}
