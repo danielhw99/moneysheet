@@ -66,6 +66,37 @@ class BudgetMvcTest {
     @MockitoBean
     AuthRateLimiter limiter;
 
+    @Test void invalidJsonReturnsValidationOnBothSetupContracts() throws Exception {
+        for(String version:List.of("v1","v2")) {
+            for(String body:List.of("{", "{\"items\":}", "not-json")) {
+                mvc.perform(put("/api/"+version+"/months/2026-11/budget-setup").session(session(7L))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(body)).andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("VALIDATION"));
+            }
+        }
+        verifyNoInteractions(budgets);
+    }
+
+    @Test void setupPreservesNamesWhenRewritingExplicitRequestCharsets() throws Exception {
+        for(String version:List.of("v1","v2")) {
+            for(var charset:List.of(java.nio.charset.StandardCharsets.UTF_8,
+                    java.nio.charset.Charset.forName("EUC-KR"),java.nio.charset.StandardCharsets.UTF_16LE)) {
+                org.mockito.Mockito.clearInvocations(budgets);
+                String key=version.equals("v1")?"food":"livingBudget";
+                String input="{\"items\":[{\"id\":null,\"name\":\"관리비 한글\",\"categoryId\":null,\"amount\":100}],\""+key+"StartDate\":\"2026-11-01\",\""+key+"\":{\"paymentMode\":\"monthStart\",\"weekday\":1,\"saturday\":2,\"sunday\":3}}";
+                mvc.perform(put("/api/"+version+"/months/2026-11/budget-setup").session(session(7L))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(new MediaType(MediaType.APPLICATION_JSON,charset))
+                        .content(input.getBytes(charset))).andExpect(status().isOk());
+                verify(budgets).setup(eq(7L),eq(YearMonth.of(2026,11)),
+                        argThat(value->value.items().getFirst().name().equals("관리비 한글")
+                                && value.livingBudget().weekday()==1L
+                                && value.livingBudgetStartDate().equals(java.time.LocalDate.of(2026,11,1))));
+            }
+        }
+    }
+
     @Test void bothApiGenerationsStillRequireSessionAndCsrf() throws Exception {
         for(String version:List.of("v1","v2")) {
             mvc.perform(get("/api/"+version+"/months/2026-11/budget")).andExpect(status().isUnauthorized());

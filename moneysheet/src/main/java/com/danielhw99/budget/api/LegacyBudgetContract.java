@@ -3,6 +3,8 @@ package com.danielhw99.budget.api;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.lang.reflect.Type;
 import java.util.Map;
 
@@ -13,11 +15,13 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.RequestBodyAdviceAdapter;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -38,7 +42,15 @@ public class LegacyBudgetContract extends RequestBodyAdviceAdapter implements Re
     }
     @Override public HttpInputMessage beforeBodyRead(HttpInputMessage input, MethodParameter parameter,
             Type type, Class<? extends HttpMessageConverter<?>> converter) throws IOException {
-        var tree=mapper.readTree(input.getBody());
+        var contentType=input.getHeaders().getContentType();
+        var charset=contentType==null?null:contentType.getCharset();
+        JsonNode tree;
+        try {
+            tree=charset==null ? mapper.readTree(input.getBody())
+                    : mapper.readTree(new InputStreamReader(input.getBody(),charset));
+        } catch(JacksonException invalid) {
+            throw new HttpMessageNotReadableException("Invalid budget JSON body",invalid,input);
+        }
         if(tree instanceof ObjectNode object) {
             // Alias collisions are rejected, including explicit null; never silently pick a winner.
             for(var entry:NAMES.entrySet()) {
@@ -54,6 +66,7 @@ public class LegacyBudgetContract extends RequestBodyAdviceAdapter implements Re
         }
         byte[] bytes=mapper.writeValueAsBytes(tree);
         var headers=new HttpHeaders();headers.putAll(input.getHeaders());headers.setContentLength(bytes.length);
+        headers.setContentType(new MediaType(contentType==null?MediaType.APPLICATION_JSON:contentType,StandardCharsets.UTF_8));
         return new HttpInputMessage() {
             @Override public InputStream getBody() { return new ByteArrayInputStream(bytes); }
             @Override public HttpHeaders getHeaders() { return headers; }
