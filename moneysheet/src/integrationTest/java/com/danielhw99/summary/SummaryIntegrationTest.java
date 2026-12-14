@@ -78,7 +78,7 @@ import org.testcontainers.mysql.MySQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties={"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","spring.profiles.active=local"})
+        properties={"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","spring.profiles.active=local", "springdoc.api-docs.enabled=true", "springdoc.swagger-ui.enabled=true"})
 @AutoConfigureMockMvc
 @Import(SummaryIntegrationTest.TestClock.class)
 @ContextConfiguration(initializers=SummaryIntegrationTest.Database.class)
@@ -271,8 +271,16 @@ class SummaryIntegrationTest {
         mvc.perform(get("/api/v2/summaries/daily").param("date","2026-11-01")).andExpect(status().isUnauthorized());
         assertThat(budgets.count()).isEqualTo(before);
         var client=java.net.http.HttpClient.newHttpClient();var response=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+"/v3/api-docs/summaries")).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
-        assertThat(response.statusCode()).isEqualTo(200);var doc=mapper.readTree(response.body());assertThat(doc.path("paths").size()).isEqualTo(3);for(String key:doc.path("paths").propertyNames()) assertThat(key).startsWith("/api/v2/summaries/");
-        var schemas=doc.path("components").path("schemas");assertThat(schemas.path("DailySummary").path("required").toString()).contains("freeBalance","mainBalance","transactions","activeMemos","payments");
+        assertThat(response.statusCode()).isEqualTo(200);var doc=mapper.readTree(response.body());
+        assertThat(doc.path("paths").propertyNames()).containsExactlyInAnyOrder(
+                "/api/v1/summaries/daily", "/api/v1/summaries/monthly", "/api/v1/summaries/home",
+                "/api/v2/summaries/daily", "/api/v2/summaries/monthly", "/api/v2/summaries/home");
+        var schemas=doc.path("components").path("schemas");
+        assertThat(schemas.path("LegacyDailySummary").path("properties").propertyNames())
+                .contains("foodBudget", "remainingFood", "foodStartDate").doesNotContain("livingBudgetAmount", "remainingLivingBudget", "livingBudgetStartDate");
+        assertThat(schemas.path("DailySummary").path("properties").propertyNames())
+                .contains("livingBudgetAmount", "remainingLivingBudget", "livingBudgetStartDate").doesNotContain("foodBudget", "remainingFood", "foodStartDate");
+        assertThat(schemas.path("DailySummary").path("required").toString()).contains("freeBalance","mainBalance","transactions","activeMemos","payments");
         assertThat(schemas.path("HomeSummary").path("required").toString()).contains("month","asOfDate","days","expense","freeBalance");
         assertThat(schemas.path("CalendarEntry").path("oneOf").size()).isEqualTo(2);
         assertThat(doc.path("paths").path("/api/v2/summaries/daily").path("get").path("security").toString()).contains("sessionCookie");
