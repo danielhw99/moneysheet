@@ -1,7 +1,7 @@
 package com.danielhw99.budget.service;
 
 import com.danielhw99.auth.security.ActiveAccount;
-import com.danielhw99.budget.api.BudgetDtos.FoodDraft;
+import com.danielhw99.budget.api.BudgetDtos.LivingBudgetDraft;
 
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -13,12 +13,12 @@ import java.util.stream.Collectors;
 
 import com.danielhw99.budget.api.BudgetDtos;
 import com.danielhw99.budget.api.BudgetDtos.DraftItem;
-import com.danielhw99.budget.api.BudgetDtos.Food;
+import com.danielhw99.budget.api.BudgetDtos.LivingBudget;
 import com.danielhw99.budget.api.BudgetDtos.Preparation;
 import com.danielhw99.budget.api.BudgetDtos.SetupInput;
 import com.danielhw99.budget.api.BudgetDtos.Summary;
 import com.danielhw99.budget.api.BudgetDtos.ItemSummary;
-import com.danielhw99.budget.api.BudgetDtos.FoodSummary;
+import com.danielhw99.budget.api.BudgetDtos.LivingBudgetSummary;
 import com.danielhw99.budget.api.BudgetDtos.Item;
 import com.danielhw99.budget.api.BudgetDtos.ItemInput;
 import com.danielhw99.budget.entity.BudgetSetupStatus;
@@ -67,10 +67,10 @@ public class BudgetService {
         var previous = budgets.findByUser_IdAndMonthStart(userId, month.minusMonths(1).atDay(1));
         if (existing.isPresent()) return preparation(existing.get(), month, null);
         var budget = budgets.saveAndFlush(new MonthlyBudget(owner, month.atDay(1), BudgetSetupStatus.DRAFT,
-                previous.map(MonthlyBudget::getFoodWeekday).orElse(null),
-                previous.map(MonthlyBudget::getFoodSaturday).orElse(null),
-                previous.map(MonthlyBudget::getFoodSunday).orElse(null)));
-        previous.ifPresent(budget::copyFoodSettings);
+                previous.map(MonthlyBudget::getLivingBudgetWeekday).orElse(null),
+                previous.map(MonthlyBudget::getLivingBudgetSaturday).orElse(null),
+                previous.map(MonthlyBudget::getLivingBudgetSunday).orElse(null)));
+        previous.ifPresent(budget::copyLivingBudgetSettings);
         if (previous.isPresent()) {
             for (var item : items.findByMonthlyBudget_IdOrderByIdAsc(previous.get().getId())) {
                 items.save(new FixedBudgetItem(budget, item.getCategory(), item.getName(), item.getAmount()));
@@ -87,8 +87,8 @@ public class BudgetService {
                     categoryId(item), item.getAmount()));
         }
         return new Preparation(ApiFormats.formatMonth(month), budget.getSetupStatus() == BudgetSetupStatus.READY ? "ready" : "draft",
-                source, draftItems, new FoodDraft(budget.getFoodPaymentMode(),budget.getFoodWeekday(), budget.getFoodSaturday(), budget.getFoodSunday()),
-                budget.getFoodStartDate()!=null?budget.getFoodStartDate():firstBudget(budget.getUser().getId())?calendar.today():month.atDay(1),
+                source, draftItems, new LivingBudgetDraft(budget.getLivingBudgetPaymentMode(),budget.getLivingBudgetWeekday(), budget.getLivingBudgetSaturday(), budget.getLivingBudgetSunday()),
+                budget.getLivingBudgetStartDate()!=null?budget.getLivingBudgetStartDate():firstBudget(budget.getUser().getId())?calendar.today():month.atDay(1),
                 budget.getSetupStatus()==BudgetSetupStatus.DRAFT && firstBudget(budget.getUser().getId()));
     }
 
@@ -110,10 +110,10 @@ public class BudgetService {
                 .orElseThrow(() -> new ApiException(ErrorCode.BUDGET_NOT_READY));
         if (budget.getSetupStatus() != BudgetSetupStatus.DRAFT) throw new ApiException(ErrorCode.CONFLICT);
         if (input == null || input.items() == null) throw new ApiException(ErrorCode.VALIDATION);
-        var start=input.foodStartDate();
+        var start=input.livingBudgetStartDate();
         if(start==null || !YearMonth.from(start).equals(month) || start.isAfter(calendar.today()) || (!firstBudget(userId) && !start.equals(month.atDay(1))))
-            throw new ApiException(ErrorCode.VALIDATION,"foodStartDate","식비 시작일을 확인해 주세요.");
-        validateFood(input.food(),"food.");
+            throw new ApiException(ErrorCode.VALIDATION,"livingBudgetStartDate","식비 시작일을 확인해 주세요.");
+        validateLivingBudget(input.livingBudget(),"livingBudget.");
         Map<Long, FixedBudgetItem> existing = items.findByMonthlyBudget_IdOrderByIdAsc(budget.getId())
                 .stream().collect(Collectors.toMap(FixedBudgetItem::getId, Function.identity()));
         var seenIds = new HashSet<Long>();
@@ -141,8 +141,8 @@ public class BudgetService {
                 existing.get(item.id().value()).update(category, item.name().strip(), item.amount());
             }
         }
-        applyFood(budget,input.food());
-        budget.selectFoodStartDate(start);
+        applyLivingBudget(budget,input.livingBudget());
+        budget.selectLivingBudgetStartDate(start);
         budget.finishSetup();
         items.flush();
         return summary(budget, month);
@@ -163,11 +163,11 @@ public class BudgetService {
                     categoryId(item), item.getAmount(), paid,
                     item.getAmount() - paid, paid == item.getAmount()));
         }
-        Food food = new Food(budget.getFoodPaymentMode(),budget.getFoodWeekday(), budget.getFoodSaturday(), budget.getFoodSunday());
-        var installments = calendar.foodInstallments(month, food.paymentMode(), food.weekday(), food.saturday(), food.sunday(),budget.getFoodStartDate());
+        LivingBudget livingBudget = new LivingBudget(budget.getLivingBudgetPaymentMode(),budget.getLivingBudgetWeekday(), budget.getLivingBudgetSaturday(), budget.getLivingBudgetSunday());
+        var installments = calendar.livingBudgetInstallments(month, livingBudget.paymentMode(), livingBudget.weekday(), livingBudget.saturday(), livingBudget.sunday(),budget.getLivingBudgetStartDate());
         long total = calendar.safeAdd(calendar.safeAdd(installments.get(0), installments.get(1)), installments.get(2));
-        return new Summary(ApiFormats.formatMonth(month), "ready", result, food,
-                fixedTotal, new FoodSummary(total, installments),budget.getFoodStartDate());
+        return new Summary(ApiFormats.formatMonth(month), "ready", result, livingBudget,
+                fixedTotal, new LivingBudgetSummary(total, installments),budget.getLivingBudgetStartDate());
     }
 
     private boolean firstBudget(Long userId) { return !budgets.existsByUser_IdAndSetupStatus(userId,BudgetSetupStatus.READY); }
@@ -175,15 +175,15 @@ public class BudgetService {
         if (budget.getSetupStatus() != BudgetSetupStatus.READY) throw new ApiException(ErrorCode.BUDGET_NOT_READY);
     }
 
-    private void validateFood(Food food,String prefix) {
-        if(food==null) throw new ApiException(ErrorCode.VALIDATION,prefix.isEmpty()?"food":prefix.substring(0,prefix.length()-1),"식비 설정을 입력해 주세요.");
-        if(food.paymentMode()==null) throw new ApiException(ErrorCode.VALIDATION,prefix+"paymentMode","지급 방식을 선택해 주세요.");
-        if(!validAmount(food.weekday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"weekday","주중 식비를 1원 이상 입력해 주세요.");
-        if(!validAmount(food.saturday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"saturday","토요일 식비를 1원 이상 입력해 주세요.");
-        if(!validAmount(food.sunday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"sunday","일요일 식비를 1원 이상 입력해 주세요.");
+    private void validateLivingBudget(LivingBudget livingBudget,String prefix) {
+        if(livingBudget==null) throw new ApiException(ErrorCode.VALIDATION,prefix.isEmpty()?"livingBudget":prefix.substring(0,prefix.length()-1),"식비 설정을 입력해 주세요.");
+        if(livingBudget.paymentMode()==null) throw new ApiException(ErrorCode.VALIDATION,prefix+"paymentMode","지급 방식을 선택해 주세요.");
+        if(!validAmount(livingBudget.weekday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"weekday","주중 식비를 1원 이상 입력해 주세요.");
+        if(!validAmount(livingBudget.saturday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"saturday","토요일 식비를 1원 이상 입력해 주세요.");
+        if(!validAmount(livingBudget.sunday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"sunday","일요일 식비를 1원 이상 입력해 주세요.");
     }
-    private void applyFood(MonthlyBudget budget,Food food) {
-        budget.configureFood(food.paymentMode(),food.weekday(),food.saturday(),food.sunday());
+    private void applyLivingBudget(MonthlyBudget budget,LivingBudget livingBudget) {
+        budget.configureLivingBudget(livingBudget.paymentMode(),livingBudget.weekday(),livingBudget.saturday(),livingBudget.sunday());
     }
 
     private void validateItem(String name, ApiId categoryId, Long amount) {
@@ -203,10 +203,10 @@ public class BudgetService {
 
 
     @Transactional
-    public Summary updateFood(Long userId, YearMonth month, Food food) {
+    public Summary updateLivingBudget(Long userId, YearMonth month, LivingBudget livingBudget) {
         MonthlyBudget budget = writableReady(userId, month);
-        validateFood(food,"");
-        applyFood(budget,food);
+        validateLivingBudget(livingBudget,"");
+        applyLivingBudget(budget,livingBudget);
         return summary(budget, month);
     }
 

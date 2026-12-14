@@ -15,7 +15,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @RestController
-@RequestMapping("/api/v1/summaries")
+@RequestMapping({"/api/v1/summaries", "/api/v2/summaries"})
 public class SummaryController {
     private final SummaryService service;
     public SummaryController(SummaryService service) { this.service=service; }

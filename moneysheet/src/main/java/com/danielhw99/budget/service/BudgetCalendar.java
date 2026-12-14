@@ -27,10 +27,10 @@ public class BudgetCalendar {
         if (comparison > 0) throw new ApiException(ErrorCode.FUTURE_MONTH_NOT_ALLOWED);
     }
 
-    public List<Long> foodInstallments(YearMonth month, long weekday, long saturday, long sunday) {
-        return foodInstallments(month,weekday,saturday,sunday,month.atDay(1));
+    public List<Long> livingBudgetInstallments(YearMonth month, long weekday, long saturday, long sunday) {
+        return livingBudgetInstallments(month,weekday,saturday,sunday,month.atDay(1));
     }
-    public List<Long> foodInstallments(YearMonth month,long weekday,long saturday,long sunday,LocalDate start) {
+    public List<Long> livingBudgetInstallments(YearMonth month,long weekday,long saturday,long sunday,LocalDate start) {
         long[] totals = new long[3];
         for (int day = 1; day <= month.lengthOfMonth(); day++) {
             LocalDate date = month.atDay(day);
@@ -46,12 +46,12 @@ public class BudgetCalendar {
         return List.of(totals[0], totals[1], totals[2]);
     }
 
-    public List<Long> foodInstallments(YearMonth month,com.danielhw99.budget.entity.FoodPaymentMode mode,Long weekday,Long saturday,Long sunday) {
-        return foodInstallments(month,mode,weekday,saturday,sunday,month.atDay(1));
+    public List<Long> livingBudgetInstallments(YearMonth month,com.danielhw99.budget.entity.LivingBudgetPaymentMode mode,Long weekday,Long saturday,Long sunday) {
+        return livingBudgetInstallments(month,mode,weekday,saturday,sunday,month.atDay(1));
     }
-    public List<Long> foodInstallments(YearMonth month,com.danielhw99.budget.entity.FoodPaymentMode mode,Long weekday,Long saturday,Long sunday,LocalDate start) {
-        var totals=foodInstallments(month,weekday,saturday,sunday,start);
-        if(mode==com.danielhw99.budget.entity.FoodPaymentMode.MONTH_START) return List.of(safeAdd(safeAdd(totals.get(0),totals.get(1)),totals.get(2)),0L,0L);
+    public List<Long> livingBudgetInstallments(YearMonth month,com.danielhw99.budget.entity.LivingBudgetPaymentMode mode,Long weekday,Long saturday,Long sunday,LocalDate start) {
+        var totals=livingBudgetInstallments(month,weekday,saturday,sunday,start);
+        if(mode==com.danielhw99.budget.entity.LivingBudgetPaymentMode.MONTH_START) return List.of(safeAdd(safeAdd(totals.get(0),totals.get(1)),totals.get(2)),0L,0L);
         return totals;
     }
 

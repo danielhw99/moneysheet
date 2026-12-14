@@ -10,7 +10,7 @@ import java.util.Map;
 import com.danielhw99.budget.service.BudgetCalendar;
 import com.danielhw99.summary.service.SummaryCalculator;
 import com.danielhw99.summary.service.SummaryFacts.Amounts;
-import com.danielhw99.summary.service.SummaryFacts.Food;
+import com.danielhw99.summary.service.SummaryFacts.LivingBudget;
 import com.danielhw99.summary.service.SummaryFacts.Ledger;
 import com.danielhw99.summary.service.SummaryFacts.MemoWindow;
 import com.danielhw99.common.error.ApiException;
@@ -19,14 +19,14 @@ import org.junit.jupiter.api.Test;
 
 class SummaryCalculatorTest {
     final SummaryCalculator calculator=new SummaryCalculator(new BudgetCalendar(Clock.systemUTC()));
-    final Food uniform=new Food(11000,11000,11000);
+    final LivingBudget uniform=new LivingBudget(11000,11000,11000);
     final YearMonth month=YearMonth.of(2026,11);
     BigDecimal amount(long value) { return BigDecimal.valueOf(value); }
     @Test void firstDayStartsAtZeroAndDailyIncomeBelongsToTheSameDayFreeBalance() {
         var date=month.atDay(1);var facts=new Ledger(Map.of(date,new Amounts(amount(9000),amount(50000))),Map.of(date,amount(100000)),List.of());
         var day=calculator.daily(date,uniform,facts);
         assertThat(day.carryoverFreeBalance()).isZero();assertThat(day.availableBeforeSpending()).isEqualTo(11000);
-        assertThat(day.freeBalance()).isEqualTo(52000);assertThat(day.remainingFood()).isEqualTo(99000);
+        assertThat(day.freeBalance()).isEqualTo(52000);assertThat(day.remainingLivingBudget()).isEqualTo(99000);
         assertThat(day.mainBalance()).isEqualTo(151000);assertThat(day.incomeTotal()).isEqualTo(50000);
     }
     @Test void nextDayCarriesSameMonthFreeBalanceIncludingDailyIncomeWithoutDuplicatingItInMain() {
@@ -37,8 +37,8 @@ class SummaryCalculatorTest {
         assertThat(day.mainBalance()).isEqualTo(43000+88000);
     }
     @Test void installmentEndsAndNewInstallmentsHaveNoDuplicateAllocation() {
-        for(int value:new int[]{10,20,month.lengthOfMonth()}) assertThat(calculator.daily(month.atDay(value),uniform,Ledger.empty()).remainingFood()).isZero();
-        for(int value:new int[]{11,21}) assertThat(calculator.daily(month.atDay(value),uniform,Ledger.empty()).remainingFood()).isEqualTo(9*11000);
+        for(int value:new int[]{10,20,month.lengthOfMonth()}) assertThat(calculator.daily(month.atDay(value),uniform,Ledger.empty()).remainingLivingBudget()).isZero();
+        for(int value:new int[]{11,21}) assertThat(calculator.daily(month.atDay(value),uniform,Ledger.empty()).remainingLivingBudget()).isEqualTo(9*11000);
         for(int value:new int[]{1,10,11,20,21,30}) {
             var result=calculator.daily(month.atDay(value),uniform,Ledger.empty());
             assertThat(result.freeBalance()).isEqualTo(value*11000L);
@@ -47,13 +47,13 @@ class SummaryCalculatorTest {
         }
     }
     @Test void weekdaySaturdaySundayAndAllMonthLengthsIncludingLeapDayAreRespected() {
-        Food food=new Food(11000,15000,10000);
-        assertThat(calculator.daily(LocalDate.of(2026,11,6),food,Ledger.empty()).foodBudget()).isEqualTo(11000);
-        assertThat(calculator.daily(LocalDate.of(2026,11,7),food,Ledger.empty()).foodBudget()).isEqualTo(15000);
-        assertThat(calculator.daily(LocalDate.of(2026,11,8),food,Ledger.empty()).foodBudget()).isEqualTo(10000);
+        LivingBudget livingBudget=new LivingBudget(11000,15000,10000);
+        assertThat(calculator.daily(LocalDate.of(2026,11,6),livingBudget,Ledger.empty()).livingBudgetAmount()).isEqualTo(11000);
+        assertThat(calculator.daily(LocalDate.of(2026,11,7),livingBudget,Ledger.empty()).livingBudgetAmount()).isEqualTo(15000);
+        assertThat(calculator.daily(LocalDate.of(2026,11,8),livingBudget,Ledger.empty()).livingBudgetAmount()).isEqualTo(10000);
         for(var value:List.of(YearMonth.of(2027,2),YearMonth.of(2028,2),YearMonth.of(2026,4),YearMonth.of(2026,1))) {
             var last=calculator.daily(value.atEndOfMonth(),uniform,Ledger.empty());
-            assertThat(last.remainingFood()).isZero();assertThat(last.freeBalance()).isEqualTo(value.lengthOfMonth()*11000L);
+            assertThat(last.remainingLivingBudget()).isZero();assertThat(last.freeBalance()).isEqualTo(value.lengthOfMonth()*11000L);
         }
     }
     @Test void memoAffectsOnlyMainFromOccurrenceThroughDayBeforeCompletion() {
@@ -69,8 +69,8 @@ class SummaryCalculatorTest {
         assertThat(calculator.daily(month.atDay(1),uniform,facts).activeMemos()).isZero();
     }
     @Test void monthlyNetUsesBudgetsAndMonthlyFlowsInsteadOfActualPaymentsOrMainDeposits() {
-        var result=calculator.monthly(month,new Food(10000,10000,10000),amount(650000),amount(4000000),amount(100000));
-        assertThat(result.foodBudget()).isEqualTo(300000);assertThat(result.basicTotal()).isEqualTo(950000);
+        var result=calculator.monthly(month,new LivingBudget(10000,10000,10000),amount(650000),amount(4000000),amount(100000));
+        assertThat(result.livingBudgetAmount()).isEqualTo(300000);assertThat(result.basicTotal()).isEqualTo(950000);
         assertThat(result.totalExpense()).isEqualTo(1050000);assertThat(result.net()).isEqualTo(2950000);
     }
     @Test void exactAndIntermediateUnsafeTotalsAreRejectedInsteadOfBeingCancelledOrRounded() {

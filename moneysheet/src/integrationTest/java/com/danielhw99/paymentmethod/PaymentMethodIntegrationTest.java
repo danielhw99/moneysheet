@@ -301,7 +301,7 @@ class PaymentMethodIntegrationTest {
         assertThat(after.mainBalance()).isEqualTo(before.mainBalance());
         assertThat(after.freeBalance()).isEqualTo(before.freeBalance());
         assertThat(summaries.monthly(fixture.ownerId(), java.time.YearMonth.of(2026, 12))).isEqualTo(monthlyBefore);
-        mvc.perform(get("/api/v1/summaries/daily").param("date", "2026-12-02").session(fixture.session()))
+        mvc.perform(get("/api/v2/summaries/daily").param("date", "2026-12-02").session(fixture.session()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.transactions[0].paymentMethodId").value(fixture.methodId().toString()))
                 .andExpect(jsonPath("$.activeMemos[0].paymentMethodId").value(fixture.methodId().toString()))

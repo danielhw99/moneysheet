@@ -69,9 +69,9 @@ public class OpenApiConfiguration {
     @Bean
     public GroupedOpenApi budgetDocumentation() {
         return GroupedOpenApi.builder().group("budgets").pathsToMatch(
-                "/api/v1/months/*/budget", "/api/v1/months/*/budget-preparation",
-                "/api/v1/months/*/budget-setup", "/api/v1/months/*/food-budget",
-                "/api/v1/months/*/budget-items", "/api/v1/months/*/budget-items/**").build();
+                "/api/v1/months/*/budget", "/api/v2/months/*/budget", "/api/v1/months/*/budget-preparation", "/api/v2/months/*/budget-preparation",
+                "/api/v1/months/*/budget-setup", "/api/v2/months/*/budget-setup", "/api/v1/months/*/food-budget", "/api/v1/months/*/living-budget", "/api/v2/months/*/living-budget",
+                "/api/v1/months/*/budget-items", "/api/v2/months/*/budget-items", "/api/v1/months/*/budget-items/**", "/api/v2/months/*/budget-items/**").build();
     }
 
     @Bean
@@ -100,12 +100,12 @@ public class OpenApiConfiguration {
     @Bean
     public GroupedOpenApi analysisDocumentation() {
         return GroupedOpenApi.builder().group("analysis").pathsToMatch(
-                "/api/v1/analysis/**", "/api/v1/months/*/analysis", "/api/v1/months/*/analysis/**").build();
+                "/api/v1/analysis/**", "/api/v2/analysis/**", "/api/v1/months/*/analysis", "/api/v2/months/*/analysis", "/api/v1/months/*/analysis/**", "/api/v2/months/*/analysis/**").build();
     }
 
     @Bean
     public GroupedOpenApi summaryDocumentation() {
-        return GroupedOpenApi.builder().group("summaries").pathsToMatch("/api/v1/summaries/**").build();
+        return GroupedOpenApi.builder().group("summaries").pathsToMatch("/api/v1/summaries/**", "/api/v2/summaries/**").build();
     }
 
     @Bean

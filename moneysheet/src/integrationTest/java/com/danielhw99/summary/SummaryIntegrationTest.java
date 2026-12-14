@@ -175,7 +175,7 @@ class SummaryIntegrationTest {
         var pending=memos.create(owner.getId(),month,memo(2,14900,MemoDirectionValue.EXPENSE));
         var first=service.daily(owner.getId(),month.atDay(1));assertThat(first.carryoverFreeBalance()).isZero();assertThat(first.freeBalance()).isEqualTo(52000);
         var daily=service.daily(owner.getId(),month.atDay(2));
-        assertThat(daily.carryoverFreeBalance()).isEqualTo(52000);assertThat(daily.freeBalance()).isEqualTo(41000);assertThat(daily.remainingFood()).isEqualTo(88000);assertThat(daily.mainBalance()).isEqualTo(119100);
+        assertThat(daily.carryoverFreeBalance()).isEqualTo(52000);assertThat(daily.freeBalance()).isEqualTo(41000);assertThat(daily.remainingLivingBudget()).isEqualTo(88000);assertThat(daily.mainBalance()).isEqualTo(119100);
         assertThat(daily.expenseTotal()).isEqualTo(22000);assertThat(daily.incomeTotal()).isZero();assertThat(daily.transactions()).hasSize(1);assertThat(daily.activeMemos()).hasSize(3);
         assertThat(daily.payments()).hasSize(1);assertThat(daily.payments().getFirst().paid()).isEqualTo(60000);assertThat(daily.payments().getFirst().remaining()).isEqualTo(40000);assertThat(daily.payments().getFirst().complete()).isFalse();
         for(var value:List.of(out,in,pending)) memos.complete(owner.getId(),month,value.id().value(),month.atDay(4));
@@ -192,7 +192,7 @@ class SummaryIntegrationTest {
         flows.create(owner.getId(),month,new CashFlowInput(month.atDay(1),LocalTime.NOON,"Salary",4000000L,CashFlowKindValue.INCOME));
         flows.create(owner.getId(),month,new CashFlowInput(month.atDay(2),LocalTime.NOON,"Savings withdrawal",100000L,CashFlowKindValue.EXTRA_EXPENSE));
         var summary=service.monthly(owner.getId(),month);
-        assertThat(summary.fixedBudget()).isEqualTo(650000);assertThat(summary.foodBudget()).isEqualTo(330000);assertThat(summary.income()).isEqualTo(4000000);
+        assertThat(summary.fixedBudget()).isEqualTo(650000);assertThat(summary.livingBudgetAmount()).isEqualTo(330000);assertThat(summary.income()).isEqualTo(4000000);
         assertThat(summary.extra()).isEqualTo(100000);assertThat(summary.totalExpense()).isEqualTo(1080000);assertThat(summary.net()).isEqualTo(2920000);
         assertThat(service.home(owner.getId(),month).expense()).isEqualTo(summary.totalExpense());
     }
@@ -227,13 +227,13 @@ class SummaryIntegrationTest {
         code(ErrorCode.FUTURE_MONTH_NOT_ALLOWED,()->service.home(owner.getId(),month.plusMonths(1)));
     }
 
-    @Test void editsDeletesAndRetroactiveFoodChangesAreReflectedOnTheNextRead() {
+    @Test void editsDeletesAndRetroactiveLivingBudgetChangesAreReflectedOnTheNextRead() {
         User owner=user();var budget=ready(owner);var item=item(owner,budget,100000);
         var transaction=transactions.create(owner.getId(),month,transaction(1,9000,TransactionDirectionValue.EXPENSE));
         var payment=payments.create(owner.getId(),month,payment(3,20000,item.getId()));
         assertThat(service.daily(owner.getId(),month.atDay(3)).freeBalance()).isEqualTo(24000);
-        budgetService.updateFood(owner.getId(),month,new BudgetDtos.Food(20000L,20000L,20000L));
-        assertThat(service.daily(owner.getId(),month.atDay(3)).freeBalance()).isEqualTo(51000);assertThat(service.monthly(owner.getId(),month).foodBudget()).isEqualTo(600000);
+        budgetService.updateLivingBudget(owner.getId(),month,new BudgetDtos.LivingBudget(20000L,20000L,20000L));
+        assertThat(service.daily(owner.getId(),month.atDay(3)).freeBalance()).isEqualTo(51000);assertThat(service.monthly(owner.getId(),month).livingBudgetAmount()).isEqualTo(600000);
         transactions.update(owner.getId(),month,transaction.id().value(),transaction(1,14000,TransactionDirectionValue.EXPENSE));assertThat(service.daily(owner.getId(),month.atDay(3)).freeBalance()).isEqualTo(46000);
         transactions.delete(owner.getId(),month,transaction.id().value());payments.delete(owner.getId(),month,payment.id().value());
         var daily=service.daily(owner.getId(),month.atDay(3));assertThat(daily.freeBalance()).isEqualTo(60000);assertThat(daily.payments()).isEmpty();assertThat(service.monthly(owner.getId(),month).fixedBudget()).isEqualTo(100000);
@@ -255,27 +255,27 @@ class SummaryIntegrationTest {
 
     @Test void allInstallmentEndsAndLeapMonthAreCorrectWithPersistedBudgets() {
         User owner=user();ready(owner);
-        for(int day:new int[]{10,20,30}) assertThat(service.daily(owner.getId(),month.atDay(day)).remainingFood()).isZero();
-        assertThat(service.daily(owner.getId(),month.atDay(11)).remainingFood()).isEqualTo(99000);assertThat(service.daily(owner.getId(),month.atDay(21)).remainingFood()).isEqualTo(99000);
+        for(int day:new int[]{10,20,30}) assertThat(service.daily(owner.getId(),month.atDay(day)).remainingLivingBudget()).isZero();
+        assertThat(service.daily(owner.getId(),month.atDay(11)).remainingLivingBudget()).isEqualTo(99000);assertThat(service.daily(owner.getId(),month.atDay(21)).remainingLivingBudget()).isEqualTo(99000);
         var leap=YearMonth.of(2024,2);budget(owner,leap,BudgetSetupStatus.READY);
-        assertThat(service.daily(owner.getId(),leap.atEndOfMonth()).freeBalance()).isEqualTo(319000);assertThat(service.daily(owner.getId(),leap.atEndOfMonth()).remainingFood()).isZero();
+        assertThat(service.daily(owner.getId(),leap.atEndOfMonth()).freeBalance()).isEqualTo(319000);assertThat(service.daily(owner.getId(),leap.atEndOfMonth()).remainingLivingBudget()).isZero();
         assertThat(service.home(owner.getId(),leap).days()).hasSize(29);
     }
 
     @Test void realHttpRoutesAndSwaggerUseTheSummaryContractAndDoNotWrite() throws Exception {
         User owner=user();ready(owner);var session=session(owner);long before=budgets.count();
-        mvc.perform(get("/api/v1/summaries/daily").param("date","2026-11-01").session(session)).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.freeBalance").value(11000)).andExpect(jsonPath("$.payments").isEmpty());
-        mvc.perform(get("/api/v1/summaries/monthly").param("month","2026-11").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.foodBudget").value(330000));
-        mvc.perform(get("/api/v1/summaries/home").param("month","2026-11").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.asOfDate").value("2026-11-16")).andExpect(jsonPath("$.days.length()").value(30));
-        mvc.perform(get("/api/v1/summaries/daily").param("date","2026-11-31").session(session)).andExpect(status().isBadRequest());
-        mvc.perform(get("/api/v1/summaries/daily").param("date","2026-11-01")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v2/summaries/daily").param("date","2026-11-01").session(session)).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.freeBalance").value(11000)).andExpect(jsonPath("$.payments").isEmpty());
+        mvc.perform(get("/api/v2/summaries/monthly").param("month","2026-11").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.livingBudgetAmount").value(330000));
+        mvc.perform(get("/api/v2/summaries/home").param("month","2026-11").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.asOfDate").value("2026-11-16")).andExpect(jsonPath("$.days.length()").value(30));
+        mvc.perform(get("/api/v2/summaries/daily").param("date","2026-11-31").session(session)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v2/summaries/daily").param("date","2026-11-01")).andExpect(status().isUnauthorized());
         assertThat(budgets.count()).isEqualTo(before);
         var client=java.net.http.HttpClient.newHttpClient();var response=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+"/v3/api-docs/summaries")).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());
-        assertThat(response.statusCode()).isEqualTo(200);var doc=mapper.readTree(response.body());assertThat(doc.path("paths").size()).isEqualTo(3);for(String key:doc.path("paths").propertyNames()) assertThat(key).startsWith("/api/v1/summaries/");
+        assertThat(response.statusCode()).isEqualTo(200);var doc=mapper.readTree(response.body());assertThat(doc.path("paths").size()).isEqualTo(3);for(String key:doc.path("paths").propertyNames()) assertThat(key).startsWith("/api/v2/summaries/");
         var schemas=doc.path("components").path("schemas");assertThat(schemas.path("DailySummary").path("required").toString()).contains("freeBalance","mainBalance","transactions","activeMemos","payments");
         assertThat(schemas.path("HomeSummary").path("required").toString()).contains("month","asOfDate","days","expense","freeBalance");
         assertThat(schemas.path("CalendarEntry").path("oneOf").size()).isEqualTo(2);
-        assertThat(doc.path("paths").path("/api/v1/summaries/daily").path("get").path("security").toString()).contains("sessionCookie");
+        assertThat(doc.path("paths").path("/api/v2/summaries/daily").path("get").path("security").toString()).contains("sessionCookie");
         var config=client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+"/v3/api-docs/swagger-config")).GET().build(),java.net.http.HttpResponse.BodyHandlers.ofString());assertThat(mapper.readTree(config.body()).path("urls").toString()).contains("summaries");
     }
     MockHttpSession session(User user) {
