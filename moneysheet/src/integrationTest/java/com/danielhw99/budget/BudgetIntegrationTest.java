@@ -273,10 +273,10 @@ class BudgetIntegrationTest {
     @Test void v10RejectsInvalidReadyValuesAndRemovedLivingBudgetFlag() {
         var owner=user();var current=month();service.prepare(owner.getId(),current);
         service.setup(owner.getId(),current,new SetupInput(List.of(),new LivingBudget(1L,1L,1L),month().atDay(1)));
-        for(String assignment:List.of("food_weekday=NULL","food_weekday=0","food_saturday=-1","food_sunday=10000000000","food_payment_mode='INVALID'")) {
+        for(String assignment:List.of("living_budget_weekday=NULL","living_budget_weekday=0","living_budget_saturday=-1","living_budget_sunday=10000000000","living_budget_payment_mode='INVALID'")) {
             assertThatThrownBy(()->jdbc.update("UPDATE monthly_budgets SET "+assignment+" WHERE user_id=?",owner.getId())).isInstanceOf(org.springframework.dao.DataAccessException.class);
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='monthly_budgets' AND column_name='food_enabled'",Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='monthly_budgets' AND column_name='living_budget_enabled'",Long.class)).isZero();
         assertThat(service.get(owner.getId(),current).livingBudget().weekday()).isEqualTo(1);
     }
 

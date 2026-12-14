@@ -33,18 +33,18 @@ public class MonthlyBudget extends BaseEntity {
     @Column(name = "setup_status", nullable = false, length = 10)
     private BudgetSetupStatus setupStatus;
 
-    @Column(name = "food_weekday", nullable = true)
+    @Column(name = "living_budget_weekday", nullable = true)
     private Long livingBudgetWeekday;
 
-    @Column(name = "food_saturday", nullable = true)
+    @Column(name = "living_budget_saturday", nullable = true)
     private Long livingBudgetSaturday;
 
-    @Column(name = "food_sunday", nullable = true)
+    @Column(name = "living_budget_sunday", nullable = true)
     private Long livingBudgetSunday;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(name="food_payment_mode",nullable=false,length=20)
+    @Column(name="living_budget_payment_mode",nullable=false,length=20)
     private LivingBudgetPaymentMode livingBudgetPaymentMode=LivingBudgetPaymentMode.THREE_INSTALLMENTS;
 
     public LivingBudgetPaymentMode getLivingBudgetPaymentMode() { return livingBudgetPaymentMode; }
@@ -57,7 +57,7 @@ public class MonthlyBudget extends BaseEntity {
     }
     public void finishSetup() { if(livingBudgetStartDate==null)livingBudgetStartDate=monthStart; setupStatus=BudgetSetupStatus.READY; }
 
-    @Column(name="food_start_date")
+    @Column(name="living_budget_start_date")
     private LocalDate livingBudgetStartDate;
     public LocalDate getLivingBudgetStartDate() { return livingBudgetStartDate; }
     public void selectLivingBudgetStartDate(LocalDate date) {
