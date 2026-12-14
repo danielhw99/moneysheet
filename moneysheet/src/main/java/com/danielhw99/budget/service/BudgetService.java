@@ -112,7 +112,7 @@ public class BudgetService {
         if (input == null || input.items() == null) throw new ApiException(ErrorCode.VALIDATION);
         var start=input.livingBudgetStartDate();
         if(start==null || !YearMonth.from(start).equals(month) || start.isAfter(calendar.today()) || (!firstBudget(userId) && !start.equals(month.atDay(1))))
-            throw new ApiException(ErrorCode.VALIDATION,"livingBudgetStartDate","식비 시작일을 확인해 주세요.");
+            throw new ApiException(ErrorCode.VALIDATION,"livingBudgetStartDate","생활 예산 시작일을 확인해 주세요.");
         validateLivingBudget(input.livingBudget(),"livingBudget.");
         Map<Long, FixedBudgetItem> existing = items.findByMonthlyBudget_IdOrderByIdAsc(budget.getId())
                 .stream().collect(Collectors.toMap(FixedBudgetItem::getId, Function.identity()));
@@ -176,11 +176,11 @@ public class BudgetService {
     }
 
     private void validateLivingBudget(LivingBudget livingBudget,String prefix) {
-        if(livingBudget==null) throw new ApiException(ErrorCode.VALIDATION,prefix.isEmpty()?"livingBudget":prefix.substring(0,prefix.length()-1),"식비 설정을 입력해 주세요.");
+        if(livingBudget==null) throw new ApiException(ErrorCode.VALIDATION,prefix.isEmpty()?"livingBudget":prefix.substring(0,prefix.length()-1),"생활 예산 설정을 입력해 주세요.");
         if(livingBudget.paymentMode()==null) throw new ApiException(ErrorCode.VALIDATION,prefix+"paymentMode","지급 방식을 선택해 주세요.");
-        if(!validAmount(livingBudget.weekday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"weekday","주중 식비를 1원 이상 입력해 주세요.");
-        if(!validAmount(livingBudget.saturday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"saturday","토요일 식비를 1원 이상 입력해 주세요.");
-        if(!validAmount(livingBudget.sunday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"sunday","일요일 식비를 1원 이상 입력해 주세요.");
+        if(!validAmount(livingBudget.weekday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"weekday","주중 하루 예산을 1원 이상 입력해 주세요.");
+        if(!validAmount(livingBudget.saturday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"saturday","토요일 하루 예산을 1원 이상 입력해 주세요.");
+        if(!validAmount(livingBudget.sunday())) throw new ApiException(ErrorCode.VALIDATION,prefix+"sunday","일요일 하루 예산을 1원 이상 입력해 주세요.");
     }
     private void applyLivingBudget(MonthlyBudget budget,LivingBudget livingBudget) {
         budget.configureLivingBudget(livingBudget.paymentMode(),livingBudget.weekday(),livingBudget.saturday(),livingBudget.sunday());

@@ -66,6 +66,16 @@ class BudgetMvcTest {
     @MockitoBean
     AuthRateLimiter limiter;
 
+    @Test void bothApiGenerationsStillRequireSessionAndCsrf() throws Exception {
+        for(String version:List.of("v1","v2")) {
+            mvc.perform(get("/api/"+version+"/months/2026-11/budget")).andExpect(status().isUnauthorized());
+            mvc.perform(put("/api/"+version+"/months/2026-11/living-budget").session(session(7L))
+                    .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(budgets);
+    }
+
     @Test void legacySetupAndResponseKeepOldNamesWhileV2UsesCanonicalNames() throws Exception {
         var month=YearMonth.of(2026,11);
         var result=new BudgetDtos.Summary("2026-11","ready",List.of(),

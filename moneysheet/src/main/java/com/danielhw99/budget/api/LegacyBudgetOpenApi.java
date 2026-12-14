@@ -28,7 +28,7 @@ public class LegacyBudgetOpenApi {
                         var ref=object.get("$ref");
                         if(ref!=null && ref.isTextual() && ref.asText().startsWith("#/components/schemas/")) {
                             String name=ref.asText().substring("#/components/schemas/".length());
-                            if(source.containsKey(name)) {
+                            if(!name.startsWith("Legacy") && source.containsKey(name)) {
                                 object.put("$ref","#/components/schemas/Legacy"+name);
                                 if(!copies.containsKey(name)) {
                                     copies.put(name,new Schema<>());

@@ -47,6 +47,17 @@ class SummaryMvcTest {
     @MockitoBean AuthRateLimiter limiter;
     final LocalDate date=LocalDate.of(2026,11,1);
     final YearMonth month=YearMonth.from(date);
+    @Test void legacySummaryAndNewSummaryUseDifferentKeysWithoutChangingAmounts() throws Exception {
+        when(service.daily(7L,date)).thenReturn(new SummaryDtos.Daily(date,110000,2000,11000,0,11000,108000,9000,0,List.of(),List.of(),List.of(),date));
+        mvc.perform(get("/api/v1/summaries/daily").param("date",date.toString()).session(session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.foodBudget").value(11000))
+                .andExpect(jsonPath("$.remainingFood").value(108000)).andExpect(jsonPath("$.foodStartDate").value(date.toString()))
+                .andExpect(jsonPath("$.livingBudgetAmount").doesNotExist());
+        mvc.perform(get("/api/v2/summaries/daily").param("date",date.toString()).session(session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.livingBudgetAmount").value(11000))
+                .andExpect(jsonPath("$.remainingLivingBudget").value(108000))
+                .andExpect(jsonPath("$.foodBudget").doesNotExist());
+    }
     @Test void allRoutesReturnDirectDtosAndNoStore() throws Exception {
         when(service.daily(7L,date)).thenReturn(new SummaryDtos.Daily(date,110000,2000,11000,0,11000,108000,9000,0,List.of(),List.of(),List.of(),java.time.LocalDate.of(2026,11,1)));
         when(service.monthly(7L,month)).thenReturn(new SummaryDtos.Monthly(month,100,20,30,40,70,90,10,java.time.LocalDate.of(2026,11,1)));
