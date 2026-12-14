@@ -33,36 +33,36 @@ public class MonthlyBudget extends BaseEntity {
     @Column(name = "setup_status", nullable = false, length = 10)
     private BudgetSetupStatus setupStatus;
 
-    @Column(name = "food_weekday", nullable = true)
-    private Long foodWeekday;
+    @Column(name = "living_budget_weekday", nullable = true)
+    private Long livingBudgetWeekday;
 
-    @Column(name = "food_saturday", nullable = true)
-    private Long foodSaturday;
+    @Column(name = "living_budget_saturday", nullable = true)
+    private Long livingBudgetSaturday;
 
-    @Column(name = "food_sunday", nullable = true)
-    private Long foodSunday;
+    @Column(name = "living_budget_sunday", nullable = true)
+    private Long livingBudgetSunday;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(name="food_payment_mode",nullable=false,length=20)
-    private FoodPaymentMode foodPaymentMode=FoodPaymentMode.THREE_INSTALLMENTS;
+    @Column(name="living_budget_payment_mode",nullable=false,length=20)
+    private LivingBudgetPaymentMode livingBudgetPaymentMode=LivingBudgetPaymentMode.THREE_INSTALLMENTS;
 
-    public FoodPaymentMode getFoodPaymentMode() { return foodPaymentMode; }
-    public void copyFoodSettings(MonthlyBudget source) {
-        foodPaymentMode=source.foodPaymentMode;
+    public LivingBudgetPaymentMode getLivingBudgetPaymentMode() { return livingBudgetPaymentMode; }
+    public void copyLivingBudgetSettings(MonthlyBudget source) {
+        livingBudgetPaymentMode=source.livingBudgetPaymentMode;
     }
-    public void configureFood(FoodPaymentMode mode, Long weekday, Long saturday, Long sunday) {
-        foodPaymentMode=mode;
-        foodWeekday=weekday;foodSaturday=saturday;foodSunday=sunday;
+    public void configureLivingBudget(LivingBudgetPaymentMode mode, Long weekday, Long saturday, Long sunday) {
+        livingBudgetPaymentMode=mode;
+        livingBudgetWeekday=weekday;livingBudgetSaturday=saturday;livingBudgetSunday=sunday;
     }
-    public void finishSetup() { if(foodStartDate==null)foodStartDate=monthStart; setupStatus=BudgetSetupStatus.READY; }
+    public void finishSetup() { if(livingBudgetStartDate==null)livingBudgetStartDate=monthStart; setupStatus=BudgetSetupStatus.READY; }
 
-    @Column(name="food_start_date")
-    private LocalDate foodStartDate;
-    public LocalDate getFoodStartDate() { return foodStartDate; }
-    public void selectFoodStartDate(LocalDate date) {
+    @Column(name="living_budget_start_date")
+    private LocalDate livingBudgetStartDate;
+    public LocalDate getLivingBudgetStartDate() { return livingBudgetStartDate; }
+    public void selectLivingBudgetStartDate(LocalDate date) {
         if(setupStatus!=BudgetSetupStatus.DRAFT) throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.CONFLICT);
-        foodStartDate=date;
+        livingBudgetStartDate=date;
     }
 
     protected MonthlyBudget() {
@@ -72,16 +72,16 @@ public class MonthlyBudget extends BaseEntity {
             User user,
             LocalDate monthStart,
             BudgetSetupStatus setupStatus,
-            Long foodWeekday,
-            Long foodSaturday,
-            Long foodSunday) {
+            Long livingBudgetWeekday,
+            Long livingBudgetSaturday,
+            Long livingBudgetSunday) {
         this.user = user;
         this.monthStart = monthStart;
         this.setupStatus = setupStatus;
-        this.foodStartDate = setupStatus==BudgetSetupStatus.READY?monthStart:null;
-        this.foodWeekday = foodWeekday;
-        this.foodSaturday = foodSaturday;
-        this.foodSunday = foodSunday;
+        this.livingBudgetStartDate = setupStatus==BudgetSetupStatus.READY?monthStart:null;
+        this.livingBudgetWeekday = livingBudgetWeekday;
+        this.livingBudgetSaturday = livingBudgetSaturday;
+        this.livingBudgetSunday = livingBudgetSunday;
     }
 
     public User getUser() {
@@ -96,27 +96,27 @@ public class MonthlyBudget extends BaseEntity {
         return setupStatus;
     }
 
-    public Long getFoodWeekday() {
-        return foodWeekday;
+    public Long getLivingBudgetWeekday() {
+        return livingBudgetWeekday;
     }
 
-    public Long getFoodSaturday() {
-        return foodSaturday;
+    public Long getLivingBudgetSaturday() {
+        return livingBudgetSaturday;
     }
 
-    public Long getFoodSunday() {
-        return foodSunday;
+    public Long getLivingBudgetSunday() {
+        return livingBudgetSunday;
     }
 
     public void finishSetup(long weekday, long saturday, long sunday) {
-        updateFood(weekday, saturday, sunday);
-        if(foodStartDate==null)foodStartDate=monthStart;
+        updateLivingBudget(weekday, saturday, sunday);
+        if(livingBudgetStartDate==null)livingBudgetStartDate=monthStart;
         setupStatus = BudgetSetupStatus.READY;
     }
 
-    public void updateFood(long weekday, long saturday, long sunday) {
-        foodWeekday = weekday;
-        foodSaturday = saturday;
-        foodSunday = sunday;
+    public void updateLivingBudget(long weekday, long saturday, long sunday) {
+        livingBudgetWeekday = weekday;
+        livingBudgetSaturday = saturday;
+        livingBudgetSunday = sunday;
     }
 }

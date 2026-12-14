@@ -52,10 +52,10 @@ class AnalysisMvcTest {
     AuthRateLimiter limiter;
 
     final java.time.YearMonth month=java.time.YearMonth.of(2026,12);
-    final String path="/api/v1/months/2026-12/analysis";
+    final String path="/api/v2/months/2026-12/analysis";
     @Test void authenticatedGetReturnsDirectNoStoreDtosAndExplicitNulls() throws Exception {
         when(service.months(7L)).thenReturn(new com.danielhw99.analysis.api.AnalysisDtos.Months(List.of()));
-        mvc.perform(get("/api/v1/analysis/months").session(session(7L))).andExpect(status().isOk())
+        mvc.perform(get("/api/v2/analysis/months").session(session(7L))).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.items").isEmpty());
         when(service.transactions(7L,month,com.danielhw99.transaction.api.TransactionDirectionValue.EXPENSE,
                 com.danielhw99.analysis.api.TransactionAnalysisGroup.PAYMENT_METHOD)).thenReturn(
@@ -73,7 +73,7 @@ class AnalysisMvcTest {
                 .andExpect(jsonPath("$.rows[0].id").value("5")).andExpect(jsonPath("$.rows[0].budget").value(org.hamcrest.Matchers.nullValue()));
     }
     @Test void everyRouteRequiresAuthentication() throws Exception {
-        for(String route:List.of("/api/v1/analysis/months",path,path+"/transactions?direction=expense&groupBy=category",path+"/fixed-payments?groupBy=budgetItem"))
+        for(String route:List.of("/api/v2/analysis/months",path,path+"/transactions?direction=expense&groupBy=category",path+"/fixed-payments?groupBy=budgetItem"))
             mvc.perform(get(route)).andExpect(status().isUnauthorized());
     }
     @Test void queryParametersAndMonthsUseStrictContract() throws Exception {

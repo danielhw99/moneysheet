@@ -39,7 +39,7 @@ class AuthOpenApiTest {
  }
  @Test void summaryReadsDeclareSessionAuthenticationWithoutCsrf() {
   var api=new OpenApiConfiguration().moneySheetOpenApi();
-  for(String route:java.util.List.of("daily","monthly","home")) api.path("/api/v1/summaries/"+route,new PathItem().get(new Operation()));
+  for(String route:java.util.List.of("daily","monthly","home")) api.path("/api/v2/summaries/"+route,new PathItem().get(new Operation()));
   new AuthOpenApiConfiguration().sessionAndCsrfDocumentation().customise(api);
   for(var path:api.getPaths().values()) {
    assertThat(path.getGet().getSecurity()).hasSize(1);

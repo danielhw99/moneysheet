@@ -25,7 +25,23 @@ class BudgetCalendarTest {
 
     @Test void installmentTotalsUseActualWeekdaysAndMonthEnd() {
         var calendar = new BudgetCalendar(Clock.systemUTC());
-        assertThat(calendar.foodInstallments(YearMonth.of(2026, 2), 10, 20, 30))
+        assertThat(calendar.livingBudgetInstallments(YearMonth.of(2026, 2), 10, 20, 30))
                 .containsExactly(150L, 130L, 120L);
+    }
+    @Test void allMonthLengthsAndPartialStartsPreserveDailySumsAndDistribution() {
+        var calendar=new BudgetCalendar(Clock.systemUTC());
+        for(var month:java.util.List.of(YearMonth.of(2026,2),YearMonth.of(2028,2),YearMonth.of(2026,4),YearMonth.of(2026,12))) {
+            for(int first:java.util.List.of(1,14,month.lengthOfMonth())) {
+                var start=month.atDay(first);
+                long expected=0L;
+                for(int day=first;day<=month.lengthOfMonth();day++) {
+                    expected+=switch(month.atDay(day).getDayOfWeek()) { case SATURDAY -> 200L; case SUNDAY -> 300L; default -> 100L; };
+                }
+                var split=calendar.livingBudgetInstallments(month,com.danielhw99.budget.entity.LivingBudgetPaymentMode.THREE_INSTALLMENTS,100L,200L,300L,start);
+                assertThat(split.stream().mapToLong(Long::longValue).sum()).isEqualTo(expected);
+                assertThat(calendar.livingBudgetInstallments(month,com.danielhw99.budget.entity.LivingBudgetPaymentMode.MONTH_START,100L,200L,300L,start))
+                        .containsExactly(expected,0L,0L);
+            }
+        }
     }
 }

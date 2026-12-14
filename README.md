@@ -352,3 +352,26 @@ DB 적용과 운영 활성화는 별도 절차입니다. Google Cloud 설정, �
 - 인증 행은 마지막 발송 후 1일을 넘기면 삭제합니다. 정리는 SMTP 전송 전 별도 REQUIRES_NEW 트랜잭션으로 커밋하며, 정리에 실패해도 알림 조회·전송·재시도는 계속합니다. 탈퇴 시 두 신규 테이블 모두 FK cascade로 삭제합니다. 테스트용 moneysheet.email-change.notifications.enabled=false는 알림 전송과 만료 정리 작업을 함께 중단합니다. 운영 기본값은 true입니다.
 
 V21__email_change.sql은 두 신규 테이블만 추가하는 선행 호환 migration입니다. **배포 전 별도 승인·백업 → V21 적용/validate → BE 교체 → FE 연동** 순서로 진행합니다. 자동 앱 실행 시 migration하지 않습니다. 이번 작업에서 개발·운영 DB는 변경하지 않았습니다. BE 빌드 산출물 버전 1.0-SNAPSHOT과 앱 1.11.0은 별개입니다.
+
+## 생활 예산 명칭 전환 — #85
+
+`LivingBudgetPaymentMode`, `BudgetDtos.LivingBudget` 및 `livingBudget*` 내부 이름으로 정리했습니다. 기존 계산·정수 금액·최초 시작일·월 독립·고정비 구분은 유지합니다.
+예산·요약·분석은 `/api/v2`에서 새 JSON 이름을 제공합니다. `/api/v1`은 `LegacyBudgetContract`가 기존 food 계열 JSON 및 검증 필드 경로를 변환하며 기존 PWA를 지원합니다. 두 이름을 동시에 보낸 설정 요청은 400 VALIDATION입니다. v2는 예전 JSON 필드를 받지 않습니다.
+
+| v1 | v2 |
+|---|---|
+| food | livingBudget |
+| foodSummary | livingBudgetSummary |
+| foodStartDate / foodStartDateEditable | livingBudgetStartDate / livingBudgetStartDateEditable |
+| foodBudget / remainingFood | livingBudgetAmount / remainingLivingBudget |
+| PUT /months/{month}/food-budget | PUT /months/{month}/living-budget |
+
+기존 v1 예산 경로는 유지합니다. 두 버전의 예산 Controller에는 food-budget/living-budget 경로 별칭이 있으며, FE는 v2 living-budget만 사용합니다. 인증·카테고리·결제수단·내역은 v1을 유지합니다. Swagger는 기존 v1에 Legacy 스키마를 분리하고 deprecated로 표시합니다.
+
+### V22 적용·복구 경계
+
+- V1–V21은 수정하지 않습니다. V22는 monthly_budgets의 다섯 food_* 컬럼과 관련 CHECK 이름만 변경하며 값·기본값·NULL·행·PK/FK는 유지합니다. 하나의 MySQL atomic ALTER로 수행합니다.
+- 자동 migration은 계속 비활성입니다. 대상 DB 확인·별도 승인·백업·쓰기 중단 후 V22 migrate/validate, 새 BE의 Hibernate validate 및 v1/v2 동작 확인을 마치고 FE를 배포합니다. 구 BE는 변경된 DB 컬럼을 읽지 못하므로 DB 적용과 BE 교체 사이에는 점검 시간이 필요합니다.
+- FE만 먼저 배포하지 않습니다. FE 롤백은 이전 번들+새 BE 조합으로 가능합니다. 구 BE로 되돌릴 때는 쓰기를 중단하고 사전 백업의 DB와 해당 BE 이미지를 함께 복구·검증합니다. V22 이후 기록이 있다면 복구 전에 별도 보존·재반영 계획이 필요합니다. schema_history 삭제나 repair로 되돌리지 않습니다.
+- 구 PWA 사용·캐시 만료·롤백 검증이 끝날 때까지 v1 호환을 유지합니다. 제거 일정은 별도 이슈로 확정합니다.
+- 격리 Testcontainers 테스트는 `LivingBudgetMigrationTest`, `BudgetIntegrationTest`, `SummaryIntegrationTest`에 있습니다. 개발·운영 DB 적용 여부와 자동화 통과 여부는 별개로 기록합니다.

@@ -29,7 +29,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/months/{month}")
+@RequestMapping({"/api/v1/months/{month}", "/api/v2/months/{month}"})
 public class BudgetController {
     private final BudgetService service;
     private final IdempotentWrites writes;
@@ -57,12 +57,12 @@ public class BudgetController {
                 .body(service.setup(principal.userId(), parseMonth(month), input));
     }
 
-    @PutMapping("/food-budget")
-    public ResponseEntity<BudgetDtos.Summary> updateFood(@AuthenticationPrincipal AuthPrincipal principal,
+    @PutMapping({"/food-budget", "/living-budget"})
+    public ResponseEntity<BudgetDtos.Summary> updateLivingBudget(@AuthenticationPrincipal AuthPrincipal principal,
                                                           @PathVariable String month,
-                                                          @Valid @RequestBody BudgetDtos.Food input) {
+                                                          @Valid @RequestBody BudgetDtos.LivingBudget input) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(service.updateFood(principal.userId(), parseMonth(month), input));
+                .body(service.updateLivingBudget(principal.userId(), parseMonth(month), input));
     }
 
     @PostMapping("/budget-items")

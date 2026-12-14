@@ -39,7 +39,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.testcontainers.mysql.MySQLContainer;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=false", "spring.profiles.active=local"})
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"moneysheet.payment-methods.required=false", "spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=false", "spring.profiles.active=local", "springdoc.api-docs.enabled=true", "springdoc.swagger-ui.enabled=true"})
 @ContextConfiguration(initializers = TransactionIntegrationTest.Database.class)
 class TransactionIntegrationTest {
     static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4.13")
@@ -136,7 +136,11 @@ class TransactionIntegrationTest {
                 if(group.equals("auth")) assertThat(path.startsWith("/api/v1/auth/") || path.equals("/api/v1/me") || path.startsWith("/api/v1/me/")).isTrue();
                 if(group.equals("categories")) assertThat(path).isIn("/api/v1/categories", "/api/v1/categories/{id}");
                 if(group.equals("transactions")) assertThat(path).contains("/transactions");
-                if(group.equals("budgets")) assertThat(path).doesNotContain("/transactions").contains("/api/v1/months/");
+                if(group.equals("budgets")) {
+                    assertThat(path).doesNotContain("/transactions");
+                    assertThat(path).matches("/api/v[12]/months/.*");
+                    for(var operation:doc.path("paths").path(path)) assertThat(operation.path("security").toString()).contains("sessionCookie");
+                }
             }
             if(group.equals("auth")) assertThat(doc.path("paths").path("/api/v1/auth/csrf").path("get").path("parameters").size()).isZero();
             if(group.equals("categories")) {

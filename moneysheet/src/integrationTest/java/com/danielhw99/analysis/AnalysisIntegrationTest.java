@@ -95,9 +95,9 @@ class AnalysisIntegrationTest {
         var owner=user();var other=user();var selected=budget(owner,month,BudgetSetupStatus.READY);
         var prior=budget(owner,month.minusMonths(1),BudgetSetupStatus.READY);var foreign=budget(other,month,BudgetSetupStatus.READY);
         long cash=method(owner,"EXPENSE","현금"),card=method(owner,"EXPENSE","신용카드"),incomeMethod=method(owner,"INCOME","현금");
-        long food=category(owner,"MAIN_TRANSACTION","EXPENSE","Food"),bills=category(owner,"FIXED_BUDGET","NONE","Bills");
-        transaction(selected,1,"EXPENSE",100,food,cash);transaction(selected,31,"EXPENSE",200,food,card);
-        transaction(selected,10,"EXPENSE",50,null,null);transaction(selected,20,"EXPENSE",150,food,cash);
+        long livingBudget=category(owner,"MAIN_TRANSACTION","EXPENSE","LivingBudget"),bills=category(owner,"FIXED_BUDGET","NONE","Bills");
+        transaction(selected,1,"EXPENSE",100,livingBudget,cash);transaction(selected,31,"EXPENSE",200,livingBudget,card);
+        transaction(selected,10,"EXPENSE",50,null,null);transaction(selected,20,"EXPENSE",150,livingBudget,cash);
         transaction(selected,2,"INCOME",80,null,incomeMethod);
         transaction(prior,1,"EXPENSE",700,null,cash);transaction(foreign,1,"EXPENSE",900,null,method(other,"EXPENSE","현금"));
         long rent=item(selected,bills,"Rent",1000);item(selected,bills,"Unpaid",500);
@@ -151,9 +151,9 @@ class AnalysisIntegrationTest {
     }
     @Test void swaggerHasDedicatedAnalysisGroupAndAllFourOperations() throws Exception {
         mvc.perform(get("/v3/api-docs/analysis")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/api/v1/analysis/months'].get").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/months/{month}/analysis'].get").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/months/{month}/analysis/transactions'].get").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/months/{month}/analysis/fixed-payments'].get").exists());
+                .andExpect(jsonPath("$.paths['/api/v2/analysis/months'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v2/months/{month}/analysis'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v2/months/{month}/analysis/transactions'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/v2/months/{month}/analysis/fixed-payments'].get").exists());
     }
 }

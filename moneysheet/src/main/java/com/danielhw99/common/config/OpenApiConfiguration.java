@@ -33,7 +33,7 @@ public class OpenApiConfiguration {
         Components components = new Components().schemas(new LinkedHashMap<>(
                 error.referencedSchemas != null ? error.referencedSchemas : Collections.emptyMap()))
                 .addSchemas("ApiError", error.schema);
-        return new OpenAPI().info(new Info().title("MoneySheet API").version("v1")
+        return new OpenAPI().info(new Info().title("MoneySheet API").version("v1 / v2")
                 .description("개발용 API 문서입니다. 실제 구현된 API만 표시합니다. "
                         + "성공은 DTO 직접 반환, 오류는 code/message/fieldErrors/traceId 형식입니다. "
                         + "삭제 성공 204는 본문이 없습니다. 프로필 사진 삭제는 갱신 Profile을 200으로 반환합니다. UR07 카테고리 수정·삭제와 고정비 미분류를 포함합니다."))
@@ -69,9 +69,9 @@ public class OpenApiConfiguration {
     @Bean
     public GroupedOpenApi budgetDocumentation() {
         return GroupedOpenApi.builder().group("budgets").pathsToMatch(
-                "/api/v1/months/*/budget", "/api/v1/months/*/budget-preparation",
-                "/api/v1/months/*/budget-setup", "/api/v1/months/*/food-budget",
-                "/api/v1/months/*/budget-items", "/api/v1/months/*/budget-items/**").build();
+                "/api/v1/months/*/budget", "/api/v2/months/*/budget", "/api/v1/months/*/budget-preparation", "/api/v2/months/*/budget-preparation",
+                "/api/v1/months/*/budget-setup", "/api/v2/months/*/budget-setup", "/api/v1/months/*/food-budget", "/api/v2/months/*/food-budget", "/api/v1/months/*/living-budget", "/api/v2/months/*/living-budget",
+                "/api/v1/months/*/budget-items", "/api/v2/months/*/budget-items", "/api/v1/months/*/budget-items/**", "/api/v2/months/*/budget-items/**").build();
     }
 
     @Bean
@@ -100,12 +100,12 @@ public class OpenApiConfiguration {
     @Bean
     public GroupedOpenApi analysisDocumentation() {
         return GroupedOpenApi.builder().group("analysis").pathsToMatch(
-                "/api/v1/analysis/**", "/api/v1/months/*/analysis", "/api/v1/months/*/analysis/**").build();
+                "/api/v1/analysis/**", "/api/v2/analysis/**", "/api/v1/months/*/analysis", "/api/v2/months/*/analysis", "/api/v1/months/*/analysis/**", "/api/v2/months/*/analysis/**").build();
     }
 
     @Bean
     public GroupedOpenApi summaryDocumentation() {
-        return GroupedOpenApi.builder().group("summaries").pathsToMatch("/api/v1/summaries/**").build();
+        return GroupedOpenApi.builder().group("summaries").pathsToMatch("/api/v1/summaries/**", "/api/v2/summaries/**").build();
     }
 
     @Bean

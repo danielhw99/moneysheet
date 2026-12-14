@@ -65,7 +65,7 @@ class PaymentMethodIntegrationTest {
             } catch (java.sql.SQLException error) {
                 throw new IllegalStateException("Could not prepare isolated V14 fixtures", error);
             }
-            assertThat(migrations().migrate().migrationsExecuted).isEqualTo(7);
+            assertThat(migrations().migrate().migrationsExecuted).isEqualTo(8);
             TestPropertyValues.of("spring.datasource.url=" + MYSQL.getJdbcUrl(),
                     "spring.datasource.username=" + MYSQL.getUsername(),
                     "spring.datasource.password=" + MYSQL.getPassword(),
@@ -301,7 +301,7 @@ class PaymentMethodIntegrationTest {
         assertThat(after.mainBalance()).isEqualTo(before.mainBalance());
         assertThat(after.freeBalance()).isEqualTo(before.freeBalance());
         assertThat(summaries.monthly(fixture.ownerId(), java.time.YearMonth.of(2026, 12))).isEqualTo(monthlyBefore);
-        mvc.perform(get("/api/v1/summaries/daily").param("date", "2026-12-02").session(fixture.session()))
+        mvc.perform(get("/api/v2/summaries/daily").param("date", "2026-12-02").session(fixture.session()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.transactions[0].paymentMethodId").value(fixture.methodId().toString()))
                 .andExpect(jsonPath("$.activeMemos[0].paymentMethodId").value(fixture.methodId().toString()))
@@ -427,7 +427,7 @@ class PaymentMethodIntegrationTest {
         User owner = user(suffix + "@example.com");
         owner.initializePaymentMethods();
         users.saveAndFlush(owner);
-        jdbc.update("INSERT INTO monthly_budgets(user_id,month_start,food_start_date,setup_status,food_weekday,food_saturday,food_sunday,created_at,updated_at) VALUES(?,'2026-12-01','2026-12-01','READY',11000,15000,10000,NOW(6),NOW(6))", owner.getId());
+        jdbc.update("INSERT INTO monthly_budgets(user_id,month_start,living_budget_start_date,setup_status,living_budget_weekday,living_budget_saturday,living_budget_sunday,created_at,updated_at) VALUES(?,'2026-12-01','2026-12-01','READY',11000,15000,10000,NOW(6),NOW(6))", owner.getId());
         Long budget = jdbc.queryForObject("SELECT id FROM monthly_budgets WHERE user_id=?", Long.class, owner.getId());
         jdbc.update("INSERT INTO fixed_budget_items(monthly_budget_id,name,amount,created_at,updated_at) VALUES(?,'Rent',100000,NOW(6),NOW(6))", budget);
         Long item = jdbc.queryForObject("SELECT id FROM fixed_budget_items WHERE monthly_budget_id=?", Long.class, budget);
