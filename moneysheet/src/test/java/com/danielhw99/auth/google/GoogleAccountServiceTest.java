@@ -34,6 +34,11 @@ class GoogleAccountServiceTest {
   user=new User("person@gmail.com","person@gmail.com","Name","hash","2026-12-01",LocalDateTime.now());ReflectionTestUtils.setField(user,"id",7L);user.verifyEmail();
   when(users.findById(7L)).thenReturn(Optional.of(user));when(users.findWithLockingById(7L)).thenReturn(Optional.of(user));
  }
+ @Test void methodsBindsGoogleEmailToTheSameUserIdentifier(){
+  var account=new GoogleAccount(user,identity);
+  when(links.findByUserId(7L)).thenReturn(Optional.of(account));
+  var methods=service.methods(7L);assertThat(methods.userId()).isEqualTo("7");assertThat(methods.googleEmail()).isEqualTo("person@gmail.com");assertThat(methods.googleLinked()).isTrue();
+ }
  private GoogleInputs.Signup input(boolean age){return new GoogleInputs.Signup(" New Name ",true,"2026-12-01",true,"2026-12-01",age,null);}
  @Test void googleSignupHasNoPasswordAndKeepsAllConsentAndDefaultMethods(){
   when(users.saveAndFlush(any())).thenAnswer(call->{User value=call.getArgument(0);ReflectionTestUtils.setField(value,"id",8L);return value;});

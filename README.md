@@ -389,3 +389,5 @@ Google 기능이 활성화되면 status에 identityEnabled=true를 추가하고 
 시도는 현재 브라우저 세션에만 연결되며 10분 만료·단일 사용이다. 재시작/취소된 시도와 잘못된 nonce를 거부한다. 기존 Spring Security OAuth2의 Nimbus 검증기로 Google JWKS/RS256·issuer·audience·발급/만료와 서버 nonce를 확인하고 기존 email_verified/도메인 정책을 적용한다. Client Secret은 서버에만 유지하며 credential은 로그·URL·DB에 보관하지 않는다. 응답 DTO/서버 임시 증명은 toString을 가린다.
 
 인증 검증 중 취소/새 흐름/다른 로그인 세션 확립을 다시 확인한다. 연결된 sub는 기존 세션·로그인 유지 정책으로 로그인하고, 신규 사용자는 기존 signup_required 또는 link_required로 이어진다. 동일 이메일 자동 연결은 하지 않는다. 관리자 connector는 거부한다. 개발/운영 OAuth 클라이언트에 각각 실제 origin을 승인된 JavaScript 원본으로 등록해야 한다. Google 공식 계정 선택 위치는 FE가 보장하지 않는다.
+
+PR #88 리뷰 보완. /api/v1/me/authentication-methods는 Google 이메일과 같은 사용자 행에서 얻은 userId 문자열을 함께 반환한다. FE 프로필과 다른 ID이거나 구버전 응답에 ID가 없으면 브라우저 계정 목록에 결합 저장하지 않는다. DB 변경은 없다.
