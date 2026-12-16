@@ -21,13 +21,17 @@ public class GoogleFlowStore implements AuthorizationRequestRepository<OAuth2Aut
  static final String CALLBACK_FLOW=GoogleFlowStore.class.getName()+".callbackFlow";
  private final Clock clock;
  public GoogleFlowStore(Clock clock){this.clock=clock;}
- public record Flow(String id,String purpose,Long owner,long version,boolean rememberMe,Instant expires) implements Serializable { }
+ public enum Protocol { OIDC, GIS }
+ public record Flow(String id,String purpose,Long owner,long version,boolean rememberMe,Instant expires,Protocol protocol) implements Serializable { }
  private record Authorization(String id,OAuth2AuthorizationRequest request) implements Serializable { }
- public record Result(String status,GoogleIdentity identity,Long owner,long version,boolean rememberMe,Instant expires) implements Serializable {
+ public record Result(String status,GoogleIdentity identity,Long owner,long version,boolean rememberMe,Instant expires,String id) implements Serializable {
   @Override public String toString(){return "Result[REDACTED]";}
  }
  public void begin(HttpSession session,String purpose,Long owner,long version,boolean rememberMe) {
-  synchronized(session){clear(session);String id=UUID.randomUUID().toString();session.setAttribute(ATTEMPT,id);session.setAttribute(FLOW,new Flow(id,purpose,owner,version,rememberMe,clock.instant().plusSeconds(600)));}
+  begin(session,purpose,owner,version,rememberMe,Protocol.OIDC);
+ }
+ public void begin(HttpSession session,String purpose,Long owner,long version,boolean rememberMe,Protocol protocol) {
+  synchronized(session){clear(session);String id=UUID.randomUUID().toString();session.setAttribute(ATTEMPT,id);session.setAttribute(FLOW,new Flow(id,purpose,owner,version,rememberMe,clock.instant().plusSeconds(600),protocol));}
  }
  public Flow flow(HttpSession session,boolean consume) {
   if(session==null)throw new ApiException(ErrorCode.UNAUTHENTICATED);
@@ -41,7 +45,7 @@ public class GoogleFlowStore implements AuthorizationRequestRepository<OAuth2Aut
  }
  public void result(HttpSession session,Flow expected,String status,GoogleIdentity identity,Long owner,long version,boolean rememberMe) {
   synchronized(session){if(!current(session,expected))throw new ApiException(ErrorCode.UNAUTHENTICATED);
-   session.setAttribute(RESULT,new Result(status,identity,owner,version,rememberMe,clock.instant().plusSeconds(300)));
+   session.setAttribute(RESULT,new Result(status,identity,owner,version,rememberMe,clock.instant().plusSeconds(300),UUID.randomUUID().toString()));
    session.removeAttribute(FLOW);session.removeAttribute(AUTHORIZATION);session.removeAttribute(ATTEMPT);}
  }
  public Result result(HttpSession session,boolean consume) {
@@ -56,7 +60,7 @@ public class GoogleFlowStore implements AuthorizationRequestRepository<OAuth2Aut
   synchronized(session){
    if(value==null){removeAuthorizationRequest(request,response);return;}
    var expected=(Flow)request.getAttribute(CALLBACK_FLOW);
-   if(!current(session,expected))throw new ApiException(ErrorCode.UNAUTHENTICATED);
+   if(!current(session,expected)||expected.protocol()!=Protocol.OIDC)throw new ApiException(ErrorCode.UNAUTHENTICATED);
    session.setAttribute(AUTHORIZATION,new Authorization(expected.id(),value));
   }
  }
@@ -64,7 +68,7 @@ public class GoogleFlowStore implements AuthorizationRequestRepository<OAuth2Aut
   var session=request.getSession(false);if(session==null)return null;
   synchronized(session){
    Object stored=session.getAttribute(AUTHORIZATION),value=session.getAttribute(FLOW);
-   if(!(stored instanceof Authorization auth)||!(value instanceof Flow flow)||!current(session,flow)||!auth.id().equals(flow.id())||!auth.request().getState().equals(request.getParameter("state")))return null;
+   if(!(stored instanceof Authorization auth)||!(value instanceof Flow flow)||flow.protocol()!=Protocol.OIDC||!current(session,flow)||!auth.id().equals(flow.id())||!auth.request().getState().equals(request.getParameter("state")))return null;
    request.setAttribute(CALLBACK_FLOW,flow);return auth.request();
   }
  }

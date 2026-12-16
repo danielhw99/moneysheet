@@ -155,4 +155,11 @@ class GoogleSecurityTest {
   mvc.perform(post("/api/v1/auth/google/identity/credential").with(csrf()).contentType("application/json").content("{}" )).andExpect(status().isBadRequest());
  }
 
+ @Test void oidcAuthorizationCannotAdoptTheCurrentGisAttempt()throws Exception{
+  var session=new MockHttpSession();var attempts=new GoogleCredentialAttempts(flows);var challenge=attempts.begin(session,false);
+  var result=mvc.perform(get("/api/v1/auth/google/authorization/google").session(session)).andReturn();
+  assertThat(result.getResponse().getStatus()).isEqualTo(400);
+  assertThat(result.getResponse().getHeader("Location")).isNull();
+  assertThat(attempts.current(session,challenge.flow().id())).isSameAs(challenge);assertThat(flows.result(session,false)).isNull();
+ }
 }

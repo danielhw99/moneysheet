@@ -22,7 +22,7 @@ public class GoogleController {
  private final GoogleProperties properties;private final GoogleAccountService accounts;private final GoogleFlowStore flows;
  private final AuthController authentication;private final AccountService users;private final BannerProperties banners;
  public GoogleController(GoogleProperties properties,GoogleAccountService accounts,GoogleFlowStore flows,AuthController authentication,AccountService users,BannerProperties banners){this.properties=properties;this.accounts=accounts;this.flows=flows;this.authentication=authentication;this.users=users;this.banners=banners;}
- public record Status(boolean enabled,String status,String email,boolean emailVerificationRequired,String name,boolean hasPhoto,String photoDataUrl,boolean identityEnabled) { @Override public String toString(){return "GoogleStatus[REDACTED]";} }
+ public record Status(boolean enabled,String status,String email,boolean emailVerificationRequired,String name,boolean hasPhoto,String photoDataUrl,boolean identityEnabled,String resultId) { @Override public String toString(){return "GoogleStatus[REDACTED]";} }
  @GetMapping("/api/v1/auth/google/status")
  public Status status(HttpServletRequest request,HttpServletResponse response){
   response.setHeader("Cache-Control","no-store");var result=flows.result(request.getSession(false),false);
@@ -30,7 +30,7 @@ public class GoogleController {
   var profile=properties.enabled()&&result!=null&&"signup_required".equals(result.status())?identity:null;
   boolean hasPhoto=profile!=null&&profile.hasPhoto();
   return new Status(properties.enabled(),result==null?"idle":result.status(),identity==null?null:identity.email(),identity!=null&&!identity.authoritativeEmail(),
-   profile==null?null:profile.name(),hasPhoto,hasPhoto?"data:image/jpeg;base64,"+java.util.Base64.getEncoder().encodeToString(profile.photo()):null,properties.enabled());
+   profile==null?null:profile.name(),hasPhoto,hasPhoto?"data:image/jpeg;base64,"+java.util.Base64.getEncoder().encodeToString(profile.photo()):null,properties.enabled(),profile==null?null:result.id());
  }
  @PostMapping("/api/v1/auth/google/start")
  public Map<String,String> start(@Valid @RequestBody GoogleInputs.Start input,@AuthenticationPrincipal AuthPrincipal principal,HttpServletRequest request){
@@ -46,7 +46,9 @@ public class GoogleController {
   if(result==null||!"signup_required".equals(result.status())||result.identity()==null)throw new ApiException(ErrorCode.UNAUTHENTICATED);
   // Serialize submissions within this browser session; retain pending identity after validation failures.
   synchronized(request.getSession()){
-   if(flows.result(request.getSession(false),false)!=result)throw new ApiException(ErrorCode.CONFLICT);
+   if(flows.result(request.getSession(false),false)!=result||!result.id().equals(input.resultId()))throw new ApiException(ErrorCode.CONFLICT);
+   var context=request.getSession().getAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+   if(context instanceof org.springframework.security.core.context.SecurityContext stored&&stored.getAuthentication()!=null&&stored.getAuthentication().getPrincipal() instanceof AuthPrincipal)throw new ApiException(ErrorCode.CONFLICT);
    var principal=accounts.signup(result.identity(),input);flows.clear(request.getSession());
    return authentication.establishGoogle(principal,result.rememberMe(),request,response);
   }

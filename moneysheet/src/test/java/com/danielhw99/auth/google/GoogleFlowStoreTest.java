@@ -54,4 +54,11 @@ class GoogleFlowStoreTest {
   assertThat(store.removeAuthorizationRequest(request,response)).isNull();request.setParameter("state","new-state");assertThat(store.removeAuthorizationRequest(request,response)).isNotNull();assertThat(store.removeAuthorizationRequest(request,response)).isNull();
  }
 
+ @Test void gisAttemptCannotStoreOidcAuthorizationAndNewOidcInvalidatesGis(){
+  var store=new GoogleFlowStore(Clock.systemUTC());var attempts=new GoogleCredentialAttempts(store);var session=new MockHttpSession();var challenge=attempts.begin(session,false);
+  var request=new org.springframework.mock.web.MockHttpServletRequest();request.setSession(session);request.setAttribute(GoogleFlowStore.CALLBACK_FLOW,challenge.flow());
+  var auth=org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest.authorizationCode().authorizationUri("https://accounts.google.com/o/oauth2/v2/auth").clientId("test").redirectUri("http://localhost/callback").state("state").build();
+  assertThatThrownBy(()->store.saveAuthorizationRequest(auth,request,new org.springframework.mock.web.MockHttpServletResponse())).isInstanceOf(ApiException.class);assertThat(attempts.current(session,challenge.flow().id())).isSameAs(challenge);
+  store.begin(session,"login",null,0,false);assertThatThrownBy(()->attempts.current(session,challenge.flow().id())).isInstanceOf(ApiException.class);assertThat(store.flow(session,false).protocol()).isEqualTo(GoogleFlowStore.Protocol.OIDC);
+ }
 }

@@ -86,12 +86,20 @@ public class AuthController {
 
     public static final String AUTHENTICATION_METHOD = AuthController.class.getName()+".method";
     public Profile establishGoogle(com.danielhw99.auth.security.AuthPrincipal principal,boolean rememberMe,HttpServletRequest request,HttpServletResponse response) {
+        synchronized(request.getSession()){
         var result=establish(remember.login(principal,rememberMe,rememberCookies.read(request)),request,response);
-        request.getSession().setAttribute(AUTHENTICATION_METHOD,"google");return result;
+        request.getSession().setAttribute(AUTHENTICATION_METHOD,"google");return result;}
     }
     private Profile establish(com.danielhw99.auth.remember.RememberGrant grant,HttpServletRequest request,HttpServletResponse response) {
         var principal=grant.principal();
         var session=request.getSession();
+        synchronized(session){
+        var stored=session.getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        if(stored instanceof org.springframework.security.core.context.SecurityContext previous
+                && previous.getAuthentication()!=null
+                && previous.getAuthentication().getPrincipal() instanceof com.danielhw99.auth.security.AuthPrincipal existing
+                && !existing.userId().equals(principal.userId()))
+            throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.CONFLICT);
         request.changeSessionId();
         session.setAttribute(AUTHENTICATION_METHOD,"password");
         csrfTokens.saveToken(null,request,response);
@@ -103,6 +111,7 @@ public class AuthController {
         contexts.saveContext(context,request,response);
         rememberCookies.write(response,grant);
         return principal.profile();
+        }
     }
 
     @PostMapping("/logout")

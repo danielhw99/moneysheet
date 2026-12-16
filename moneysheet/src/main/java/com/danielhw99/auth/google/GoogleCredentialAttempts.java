@@ -18,14 +18,14 @@ public class GoogleCredentialAttempts {
   @Override public String toString(){return "Challenge[REDACTED]";}
  }
  public Challenge begin(HttpSession session,boolean rememberMe){
-  synchronized(session){flows.begin(session,"login",null,0,rememberMe);var bytes=new byte[32];random.nextBytes(bytes);
+  synchronized(session){flows.begin(session,"login",null,0,rememberMe,GoogleFlowStore.Protocol.GIS);var bytes=new byte[32];random.nextBytes(bytes);
    var challenge=new Challenge(flows.flow(session,false),Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));session.setAttribute(KEY,challenge);return challenge;}
  }
  public Challenge current(HttpSession session,String id){
   if(session==null)throw new ApiException(ErrorCode.INVALID_CREDENTIALS);
   synchronized(session){try{Object value=session.getAttribute(KEY);
    if(!(value instanceof Challenge challenge)||!challenge.flow().id().equals(id)||!flows.current(session,challenge.flow()))throw new ApiException(ErrorCode.INVALID_CREDENTIALS);
-   var flow=flows.flow(session,false);if(!flow.id().equals(id)||!"login".equals(flow.purpose()))throw new ApiException(ErrorCode.INVALID_CREDENTIALS);return challenge;}catch(IllegalStateException expired){throw new ApiException(ErrorCode.INVALID_CREDENTIALS);}}
+   var flow=flows.flow(session,false);if(flow.protocol()!=GoogleFlowStore.Protocol.GIS||!flow.id().equals(id)||!"login".equals(flow.purpose()))throw new ApiException(ErrorCode.INVALID_CREDENTIALS);return challenge;}catch(IllegalStateException expired){throw new ApiException(ErrorCode.INVALID_CREDENTIALS);}}
  }
  public void consume(HttpSession session,Challenge challenge){
   synchronized(session){if(current(session,challenge.flow().id())!=challenge)throw new ApiException(ErrorCode.INVALID_CREDENTIALS);flows.flow(session,true);session.removeAttribute(KEY);}
