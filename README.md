@@ -375,3 +375,17 @@ V21__email_change.sql은 두 신규 테이블만 추가하는 선행 호환 migr
 - FE만 먼저 배포하지 않습니다. FE 롤백은 이전 번들+새 BE 조합으로 가능합니다. 구 BE로 되돌릴 때는 쓰기를 중단하고 사전 백업의 DB와 해당 BE 이미지를 함께 복구·검증합니다. V22 이후 기록이 있다면 복구 전에 별도 보존·재반영 계획이 필요합니다. schema_history 삭제나 repair로 되돌리지 않습니다.
 - 구 PWA 사용·캐시 만료·롤백 검증이 끝날 때까지 v1 호환을 유지합니다. 제거 일정은 별도 이슈로 확정합니다.
 - 격리 Testcontainers 테스트는 `LivingBudgetMigrationTest`, `BudgetIntegrationTest`, `SummaryIntegrationTest`에 있습니다. 개발·운영 DB 적용 여부와 자동화 통과 여부는 별개로 기록합니다.
+
+## Google Identity Services — #87
+
+Google 기능이 활성화되면 status에 identityEnabled=true를 추가하고 로그인·신규 가입용 공식 SDK credential 경로를 제공한다. 기존 OIDC callback/연결/탈퇴 재인증 API는 유지한다. 앱 버전 목표는 FE #140과 같은 1.13.0이며 BE 산출물 1.0-SNAPSHOT과 구분한다. 새 의존성·DB migration은 없다.
+
+| 메서드 | 경로 | 계약 |
+|---|---|---|
+| POST | /api/v1/auth/google/identity/start | CSRF, 비로그인, {rememberMe}; {clientId,attemptId,nonce} |
+| POST | /api/v1/auth/google/identity/credential | CSRF, 비로그인, {attemptId,credential}; 204 후 기존 status와 실제 세션 재조회 |
+| POST | /api/v1/auth/google/identity/cancel | CSRF, {attemptId}; 해당 시도만 취소, 204 |
+
+시도는 현재 브라우저 세션에만 연결되며 10분 만료·단일 사용이다. 재시작/취소된 시도와 잘못된 nonce를 거부한다. 기존 Spring Security OAuth2의 Nimbus 검증기로 Google JWKS/RS256·issuer·audience·발급/만료와 서버 nonce를 확인하고 기존 email_verified/도메인 정책을 적용한다. Client Secret은 서버에만 유지하며 credential은 로그·URL·DB에 보관하지 않는다. 응답 DTO/서버 임시 증명은 toString을 가린다.
+
+인증 검증 중 취소/새 흐름/다른 로그인 세션 확립을 다시 확인한다. 연결된 sub는 기존 세션·로그인 유지 정책으로 로그인하고, 신규 사용자는 기존 signup_required 또는 link_required로 이어진다. 동일 이메일 자동 연결은 하지 않는다. 관리자 connector는 거부한다. 개발/운영 OAuth 클라이언트에 각각 실제 origin을 승인된 JavaScript 원본으로 등록해야 한다. Google 공식 계정 선택 위치는 FE가 보장하지 않는다.
