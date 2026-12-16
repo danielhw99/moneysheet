@@ -22,7 +22,9 @@ public class GoogleFlowStore implements AuthorizationRequestRepository<OAuth2Aut
  private final Clock clock;
  public GoogleFlowStore(Clock clock){this.clock=clock;}
  public enum Protocol { OIDC, GIS }
- public record Flow(String id,String purpose,Long owner,long version,boolean rememberMe,Instant expires,Protocol protocol) implements Serializable { }
+ public record Flow(String id,String purpose,Long owner,long version,boolean rememberMe,Instant expires,Protocol protocol,String loginHint) implements Serializable {
+  @Override public String toString(){return "Flow[REDACTED]";}
+ }
  private record Authorization(String id,OAuth2AuthorizationRequest request) implements Serializable { }
  public record Result(String status,GoogleIdentity identity,Long owner,long version,boolean rememberMe,Instant expires,String id) implements Serializable {
   @Override public String toString(){return "Result[REDACTED]";}
@@ -31,7 +33,10 @@ public class GoogleFlowStore implements AuthorizationRequestRepository<OAuth2Aut
   begin(session,purpose,owner,version,rememberMe,Protocol.OIDC);
  }
  public void begin(HttpSession session,String purpose,Long owner,long version,boolean rememberMe,Protocol protocol) {
-  synchronized(session){clear(session);String id=UUID.randomUUID().toString();session.setAttribute(ATTEMPT,id);session.setAttribute(FLOW,new Flow(id,purpose,owner,version,rememberMe,clock.instant().plusSeconds(600),protocol));}
+  begin(session,purpose,owner,version,rememberMe,protocol,null);
+ }
+ public void begin(HttpSession session,String purpose,Long owner,long version,boolean rememberMe,Protocol protocol,String loginHint) {
+  synchronized(session){clear(session);String id=UUID.randomUUID().toString();session.setAttribute(ATTEMPT,id);session.setAttribute(FLOW,new Flow(id,purpose,owner,version,rememberMe,clock.instant().plusSeconds(600),protocol,loginHint));}
  }
  public Flow flow(HttpSession session,boolean consume) {
   if(session==null)throw new ApiException(ErrorCode.UNAUTHENTICATED);

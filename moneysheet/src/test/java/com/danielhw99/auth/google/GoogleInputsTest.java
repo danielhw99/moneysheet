@@ -19,4 +19,16 @@ class GoogleInputsTest {
    assertThat(validator.validate(new GoogleInputs.Start("link",false,password+"😀"))).isNotEmpty();assertThat(validator.validate(new GoogleInputs.Password(password+"😀"))).isNotEmpty();
   }
  }
+
+ @Test void loginHintIsNormalizedValidatedAndLimitedToLogin(){
+  try(var factory=Validation.buildDefaultValidatorFactory()){
+   var validator=factory.getValidator();
+   var input=new GoogleInputs.Start("login",true,null," A@Example.com ");
+   assertThat(input.loginHint()).isEqualTo("a@example.com");assertThat(validator.validate(input)).isEmpty();
+   for(String invalid:new String[]{"", "bad", "a@b\r\nInjected", "x".repeat(255)+"@example.com"})assertThat(validator.validate(new GoogleInputs.Start("login",true,null,invalid))).isNotEmpty();
+   assertThat(validator.validate(new GoogleInputs.Start("link",false,null,"a@example.com"))).isNotEmpty();
+   assertThat(input.toString()).doesNotContain("example.com");
+  }
+ }
+
 }
