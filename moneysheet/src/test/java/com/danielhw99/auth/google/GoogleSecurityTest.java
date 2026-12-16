@@ -166,11 +166,26 @@ class GoogleSecurityTest {
  @Test void selectedLoginHintReachesGoogleWithStateAndPkceAndNewFlowClearsIt()throws Exception {
   var started=mvc.perform(post("/api/v1/auth/google/start").with(csrf()).contentType("application/json").content("{\"purpose\":\"login\",\"rememberMe\":false,\"loginHint\":\" A@Example.com \"}")).andExpect(status().isOk()).andReturn();
   var session=(MockHttpSession)started.getRequest().getSession();
-  String first=mvc.perform(get("/api/v1/auth/google/authorization/google").session(session)).andExpect(status().is3xxRedirection()).andReturn().getResponse().getHeader("Location");
+  assertThat(started.getResponse().getContentAsString()).contains("?attempt="+flows.flow(session,false).id());
+  String first=mvc.perform(get("/api/v1/auth/google/authorization/google").param("attempt",flows.flow(session,false).id()).session(session)).andExpect(status().is3xxRedirection()).andReturn().getResponse().getHeader("Location");
   assertThat(java.net.URLDecoder.decode(first,java.nio.charset.StandardCharsets.UTF_8)).contains("login_hint=a@example.com","state=","nonce=","code_challenge=").doesNotContain("prompt=select_account");
   mvc.perform(post("/api/v1/auth/google/start").session(session).with(csrf()).contentType("application/json").content("{\"purpose\":\"login\",\"rememberMe\":false}")).andExpect(status().isOk());
   String second=mvc.perform(get("/api/v1/auth/google/authorization/google").session(session)).andExpect(status().is3xxRedirection()).andReturn().getResponse().getHeader("Location");
   assertThat(second).contains("prompt=select_account").doesNotContain("login_hint");
  }
 
+
+ @Test void staleStartCannotRedirectWithAnotherAttemptsEmail()throws Exception {
+  var session=new MockHttpSession();
+  flows.begin(session,"login",null,0,false,GoogleFlowStore.Protocol.OIDC,"a@example.com");
+  String old=flows.flow(session,false).id();
+  flows.begin(session,"login",null,0,false,GoogleFlowStore.Protocol.OIDC,"b@example.com");
+  String current=flows.flow(session,false).id();
+  mvc.perform(get("/api/v1/auth/google/authorization/google").session(session).param("attempt",old)).andExpect(status().isBadRequest());
+  mvc.perform(get("/api/v1/auth/google/authorization/google").session(session)).andExpect(status().isBadRequest());
+  mvc.perform(get("/api/v1/auth/google/authorization/google").session(session).param("attempt",current,old)).andExpect(status().isBadRequest());
+  assertThat(flows.flow(session,false).id()).isEqualTo(current);
+  var response=mvc.perform(get("/api/v1/auth/google/authorization/google").session(session).param("attempt",current)).andExpect(status().is3xxRedirection()).andReturn().getResponse();
+  assertThat(java.net.URLDecoder.decode(response.getHeader("Location"),java.nio.charset.StandardCharsets.UTF_8)).contains("login_hint=b@example.com");
+ }
 }

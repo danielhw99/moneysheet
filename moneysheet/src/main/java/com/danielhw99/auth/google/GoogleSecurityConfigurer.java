@@ -27,6 +27,10 @@ public class GoogleSecurityConfigurer {
  private final ClientRegistrationRepository clients;private final GoogleFlowStore flows;private final GoogleProperties properties;
  private final GoogleAccountService accounts;private final AuthController authentication;private final HttpSessionSecurityContextRepository contexts;private final BannerProperties banners;private final GoogleProfileImageService images;
  public GoogleSecurityConfigurer(ClientRegistrationRepository clients,GoogleFlowStore flows,GoogleProperties properties,GoogleAccountService accounts,AuthController authentication,HttpSessionSecurityContextRepository contexts,BannerProperties banners,GoogleProfileImageService images){this.images=images;this.clients=clients;this.flows=flows;this.properties=properties;this.accounts=accounts;this.authentication=authentication;this.contexts=contexts;this.banners=banners;}
+ private static boolean matchesAttempt(HttpServletRequest request,GoogleFlowStore.Flow flow){
+  String[] ids=request.getParameterValues("attempt");
+  return ids==null?flow.loginHint()==null:ids.length==1&&flow.id().equals(ids[0]);
+ }
  public void configure(HttpSecurity http)throws Exception {
   var delegate=new DefaultOAuth2AuthorizationRequestResolver(clients,"/api/v1/auth/google/authorization");
   delegate.setAuthorizationRequestCustomizer(builder->{OAuth2AuthorizationRequestCustomizers.withPkce().accept(builder);builder.additionalParameters(parameters->parameters.put("prompt","select_account"));});
@@ -36,14 +40,14 @@ public class GoogleSecurityConfigurer {
     if(value==null||flow.loginHint()==null)return value;
     return OAuth2AuthorizationRequest.from(value).additionalParameters(parameters->{parameters.remove("prompt");parameters.put("login_hint",flow.loginHint());}).build();
    }
-   private void check(HttpServletRequest request){if(banners.getAdminPort()!=0&&banners.getAdminPort()==request.getLocalPort())throw new OAuth2AuthenticationException("access_denied");try{var flow=flows.flow(request.getSession(false),false);if(flow.protocol()!=GoogleFlowStore.Protocol.OIDC)throw new OAuth2AuthenticationException("invalid_request");request.setAttribute(GoogleFlowStore.CALLBACK_FLOW,flow);}catch(RuntimeException invalid){throw new OAuth2AuthenticationException("invalid_request");}}
+   private void check(HttpServletRequest request){if(banners.getAdminPort()!=0&&banners.getAdminPort()==request.getLocalPort())throw new OAuth2AuthenticationException("access_denied");try{var flow=flows.flow(request.getSession(false),false);if(flow.protocol()!=GoogleFlowStore.Protocol.OIDC||!matchesAttempt(request,flow))throw new OAuth2AuthenticationException("invalid_request");request.setAttribute(GoogleFlowStore.CALLBACK_FLOW,flow);}catch(RuntimeException invalid){throw new OAuth2AuthenticationException("invalid_request");}}
    @Override public OAuth2AuthorizationRequest resolve(HttpServletRequest request){if(!request.getRequestURI().startsWith("/api/v1/auth/google/authorization/"))return null;check(request);return hinted(delegate.resolve(request),request);}
    @Override public OAuth2AuthorizationRequest resolve(HttpServletRequest request,String id){check(request);return hinted(delegate.resolve(request,id),request);}
   };
   http.addFilterBefore(new OncePerRequestFilter(){
    @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)throws java.io.IOException,ServletException{
     if(request.getRequestURI().startsWith(request.getContextPath()+"/api/v1/auth/google/authorization/")){
-     try{if(flows.flow(request.getSession(false),false).protocol()!=GoogleFlowStore.Protocol.OIDC){response.sendError(400);return;}}catch(com.danielhw99.common.error.ApiException absent){response.sendError(400);return;}
+     try{var flow=flows.flow(request.getSession(false),false);if(flow.protocol()!=GoogleFlowStore.Protocol.OIDC||!matchesAttempt(request,flow)){response.sendError(400);return;}}catch(com.danielhw99.common.error.ApiException absent){response.sendError(400);return;}
     }
     if(request.getRequestURI().equals(request.getContextPath()+"/api/v1/auth/google/callback")&&flows.loadAuthorizationRequest(request)==null){redirect(request,response);return;}
     chain.doFilter(request,response);
