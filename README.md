@@ -375,3 +375,29 @@ V21__email_change.sql은 두 신규 테이블만 추가하는 선행 호환 migr
 - FE만 먼저 배포하지 않습니다. FE 롤백은 이전 번들+새 BE 조합으로 가능합니다. 구 BE로 되돌릴 때는 쓰기를 중단하고 사전 백업의 DB와 해당 BE 이미지를 함께 복구·검증합니다. V22 이후 기록이 있다면 복구 전에 별도 보존·재반영 계획이 필요합니다. schema_history 삭제나 repair로 되돌리지 않습니다.
 - 구 PWA 사용·캐시 만료·롤백 검증이 끝날 때까지 v1 호환을 유지합니다. 제거 일정은 별도 이슈로 확정합니다.
 - 격리 Testcontainers 테스트는 `LivingBudgetMigrationTest`, `BudgetIntegrationTest`, `SummaryIntegrationTest`에 있습니다. 개발·운영 DB 적용 여부와 자동화 통과 여부는 별개로 기록합니다.
+
+## Google Identity Services — #87
+
+Google 기능이 활성화되면 status에 identityEnabled=true를 추가하고 로그인·신규 가입용 공식 SDK credential 경로를 제공한다. 기존 OIDC callback/연결/탈퇴 재인증 API는 유지한다. 앱 버전 목표는 FE #140과 같은 1.13.0이며 BE 산출물 1.0-SNAPSHOT과 구분한다. 새 의존성·DB migration은 없다.
+
+| 메서드 | 경로 | 계약 |
+|---|---|---|
+| POST | /api/v1/auth/google/identity/start | CSRF, 비로그인, {rememberMe}; {clientId,attemptId,nonce} |
+| POST | /api/v1/auth/google/identity/credential | CSRF, 비로그인, {attemptId,credential}; 204 후 기존 status와 실제 세션 재조회 |
+| POST | /api/v1/auth/google/identity/cancel | CSRF, {attemptId}; 해당 시도만 취소, 204 |
+
+시도는 현재 브라우저 세션에만 연결되며 10분 만료·단일 사용이다. 재시작/취소된 시도와 잘못된 nonce를 거부한다. 기존 Spring Security OAuth2의 Nimbus 검증기로 Google JWKS/RS256·issuer·audience·발급/만료와 서버 nonce를 확인하고 기존 email_verified/도메인 정책을 적용한다. Client Secret은 서버에만 유지하며 credential은 로그·URL·DB에 보관하지 않는다. 응답 DTO/서버 임시 증명은 toString을 가린다.
+
+인증 검증 중 취소/새 흐름/다른 로그인 세션 확립을 다시 확인한다. 연결된 sub는 기존 세션·로그인 유지 정책으로 로그인하고, 신규 사용자는 기존 signup_required 또는 link_required로 이어진다. 동일 이메일 자동 연결은 하지 않는다. 관리자 connector는 거부한다. 개발/운영 OAuth 클라이언트에 각각 실제 origin을 승인된 JavaScript 원본으로 등록해야 한다. Google 공식 계정 선택 위치는 FE가 보장하지 않는다.
+
+PR #88 리뷰 보완. /api/v1/me/authentication-methods는 Google 이메일과 같은 사용자 행에서 얻은 userId 문자열을 함께 반환한다. FE 프로필과 다른 ID이거나 구버전 응답에 ID가 없으면 브라우저 계정 목록에 결합 저장하지 않는다. DB 변경은 없다.
+
+## PR #88 세션·가입 신원 보완 — 2026-12-17
+
+비밀번호 로그인·로그인 유지 복원·Google 인증의 최종 세션 기록은 같은 HttpSession 잠금을 사용한다. 이미 저장된 다른 사용자의 인증은 CONFLICT로 보존한다. GIS 검증 중 다른 로그인이 완료되어도 GIS는 그 인증을 덮어쓰지 않는다.
+
+GET /api/v1/auth/google/status는 signup_required에서 resultId(UUID)를 제공한다. FE는 화면에 표시한 결과의 resultId를 POST /api/v1/auth/google/signup에 필수로 제출한다. 누락은400 VALIDATION, 다른 탭에서 결과가 교체된 경우409 CONFLICT이며 계정을 생성하지 않는다. 이미 인증된 세션의 가입 제출도 거부한다. 같은 결과의 검증 실패 후 재시도는 유지한다. FE 폼은 resultId가 바뀌면 초기화한다.
+
+인증 시도는 OIDC/GIS 방식을 구분한다. OIDC 인가 요청·callback은 OIDC 시도만, GIS credential은 GIS 시도만 처리한다. GIS 시도 중 지연된 OIDC 시작은400으로 거부하고 현재 GIS 시도와 기존 세션을 보존한다. 새 시도 시작·취소·state/PKCE 검증은 유지한다.
+
+이미 병합된 FE #150의 후속 보완을 먼저 배포하고 BE #88을 반영해야 신규 Google 가입의 resultId 계약이 맞는다. 새 FE는 이전 BE의 필드 생략을 허용하지만 새 BE는 이전 FE의 ID 없는 가입을 안전하게 거부한다. 버전은1.13.0 유지, DB migration·새 의존성 없음.

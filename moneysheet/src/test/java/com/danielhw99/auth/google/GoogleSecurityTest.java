@@ -34,9 +34,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringJUnitConfig(GoogleSecurityTest.Config.class) @WebAppConfiguration
 @TestPropertySource(properties={"moneysheet.google.enabled=true","moneysheet.google.client-id=test-client","moneysheet.google.client-secret=test-secret","moneysheet.google.redirect-uri=http://127.0.0.1:8460/api/v1/auth/google/callback"})
 class GoogleSecurityTest {
- @Configuration @EnableWebMvc @Import({SecurityConfiguration.class,SecurityErrorWriter.class,GoogleSecurityConfiguration.class,GoogleSecurityConfigurer.class,GoogleController.class,GoogleFlowStore.class,com.danielhw99.user.email.EmailChangeController.class})
+ @Configuration @EnableWebMvc @Import({SecurityConfiguration.class,SecurityErrorWriter.class,GoogleSecurityConfiguration.class,GoogleSecurityConfigurer.class,GoogleController.class,GoogleFlowStore.class,GoogleCredentialAttempts.class,GoogleCredentialController.class,com.danielhw99.user.email.EmailChangeController.class})
  static class Config {
-  @Bean JsonMapper mapper(){return JsonMapper.builder().build();}
+  @Bean GoogleCredentialVerifier credentialVerifier(){return mock(GoogleCredentialVerifier.class);}
+ @Bean JsonMapper mapper(){return JsonMapper.builder().build();}
   @Bean AuthRateLimiter limiter(Clock clock){return new AuthRateLimiter(clock);}
   @Bean UserRepository users(){return mock(UserRepository.class);}
   @Bean RememberLoginService remember(){return mock(RememberLoginService.class);}
@@ -146,5 +147,19 @@ class GoogleSecurityTest {
   var handler=(org.springframework.security.web.authentication.AuthenticationSuccessHandler)org.springframework.test.util.ReflectionTestUtils.getField(filter,"successHandler");
   try{handler.onAuthenticationSuccess(request,response,auth);assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isSameAs(saved);assertThat(flows.result(session,false).status()).isEqualTo("email_change_verified");assertThat(flows.result(session,false).owner()).isEqualTo(7L);}
   finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+ }
+ @Test void identityStartRequiresCsrfAndReturnsNoStoreChallenge()throws Exception{
+  mvc.perform(post("/api/v1/auth/google/identity/start").contentType("application/json").content("{}" )).andExpect(status().isForbidden());
+  var response=mvc.perform(post("/api/v1/auth/google/identity/start").with(csrf()).contentType("application/json").content("{\"rememberMe\":true}")).andExpect(status().isOk()).andReturn().getResponse();
+  assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");assertThat(response.getContentAsString()).contains("nonce","attemptId","clientId").doesNotContain("test-secret");
+  mvc.perform(post("/api/v1/auth/google/identity/credential").with(csrf()).contentType("application/json").content("{}" )).andExpect(status().isBadRequest());
+ }
+
+ @Test void oidcAuthorizationCannotAdoptTheCurrentGisAttempt()throws Exception{
+  var session=new MockHttpSession();var attempts=new GoogleCredentialAttempts(flows);var challenge=attempts.begin(session,false);
+  var result=mvc.perform(get("/api/v1/auth/google/authorization/google").session(session)).andReturn();
+  assertThat(result.getResponse().getStatus()).isEqualTo(400);
+  assertThat(result.getResponse().getHeader("Location")).isNull();
+  assertThat(attempts.current(session,challenge.flow().id())).isSameAs(challenge);assertThat(flows.result(session,false)).isNull();
  }
 }

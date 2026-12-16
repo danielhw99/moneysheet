@@ -29,8 +29,8 @@ public class GoogleAccountService {
   @Value("${moneysheet.auth.terms-version:2026-12-01}") String terms,@Value("${moneysheet.auth.privacy-policy-version:2026-12-01}") String privacy) {
   this.images=images;this.users=users;this.accounts=accounts;this.encoder=encoder;this.limiter=limiter;this.remember=remember;this.verification=verification;this.admins=admins;this.clock=clock;this.terms=terms;this.privacy=privacy;
  }
- public record Methods(boolean passwordEnabled,boolean googleLinked,String googleEmail) { }
- @Transactional public Methods methods(Long id){User user=require(id);var account=accounts.findByUserId(id);return new Methods(user.hasPassword(),account.isPresent(),account.map(GoogleAccount::getEmail).orElse(null));}
+ public record Methods(String userId,boolean passwordEnabled,boolean googleLinked,String googleEmail) { }
+ @Transactional public Methods methods(Long id){User user=require(id);var account=accounts.findByUserId(id);return new Methods(String.valueOf(user.getId()),user.hasPassword(),account.isPresent(),account.map(GoogleAccount::getEmail).orElse(null));}
  @Transactional public AuthPrincipal current(Long id,long version){User user=lock(id);if(user.getSessionVersion()!=version)throw new ApiException(ErrorCode.UNAUTHENTICATED);denyAdmin(user);return AuthPrincipal.from(user);}
  @Transactional public void checkStart(AuthPrincipal principal,String purpose,String password){
   User user=lock(principal.userId());if(user.getSessionVersion()!=principal.sessionVersion())throw new ApiException(ErrorCode.UNAUTHENTICATED);denyAdmin(user);
