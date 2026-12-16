@@ -7,7 +7,10 @@ import jakarta.validation.constraints.Size;
 import org.hibernate.validator.constraints.CodePointLength;
 public final class GoogleInputs {
  private GoogleInputs() { }
- public record Start(@NotBlank @Pattern(regexp="login|link|reauth|email_change") String purpose,boolean rememberMe,@CodePointLength(max=128) String currentPassword) {
+ public record Start(@NotBlank @Pattern(regexp="login|link|reauth|email_change") String purpose,boolean rememberMe,@CodePointLength(max=128) String currentPassword,@jakarta.validation.constraints.Email @Size(max=254) String loginHint) {
+  public Start(String purpose,boolean rememberMe,String currentPassword){this(purpose,rememberMe,currentPassword,null);}
+  public Start { if(loginHint!=null)loginHint=loginHint.strip().toLowerCase(java.util.Locale.ROOT); }
+  @AssertTrue public boolean isLoginHintValid(){return loginHint==null||(!loginHint.isBlank()&&"login".equals(purpose)&&loginHint.indexOf('@')>0);}
   @Override public String toString(){return "Start[REDACTED]";}
  }
  public record Signup(@NotBlank @Size(max=50) String nickname,@NotNull @AssertTrue Boolean termsAgreed,

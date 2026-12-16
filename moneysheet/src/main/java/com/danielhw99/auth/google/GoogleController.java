@@ -37,7 +37,7 @@ public class GoogleController {
   requirePublic(request);
   if("login".equals(input.purpose())){if(principal!=null)throw new ApiException(ErrorCode.CONFLICT);}
   else {if(principal==null)throw new ApiException(ErrorCode.UNAUTHENTICATED);accounts.checkStart(principal,input.purpose(),input.currentPassword());}
-  flows.begin(request.getSession(),input.purpose(),principal==null?null:principal.userId(),principal==null?0:principal.sessionVersion(),"login".equals(input.purpose())&&input.rememberMe());
+  flows.begin(request.getSession(),input.purpose(),principal==null?null:principal.userId(),principal==null?0:principal.sessionVersion(),"login".equals(input.purpose())&&input.rememberMe(),GoogleFlowStore.Protocol.OIDC,input.loginHint());
   return Map.of("authorizationUrl","/api/v1/auth/google/authorization/google");
  }
  @PostMapping("/api/v1/auth/google/signup")
