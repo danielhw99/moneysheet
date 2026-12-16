@@ -162,4 +162,15 @@ class GoogleSecurityTest {
   assertThat(result.getResponse().getHeader("Location")).isNull();
   assertThat(attempts.current(session,challenge.flow().id())).isSameAs(challenge);assertThat(flows.result(session,false)).isNull();
  }
+
+ @Test void selectedLoginHintReachesGoogleWithStateAndPkceAndNewFlowClearsIt()throws Exception {
+  var started=mvc.perform(post("/api/v1/auth/google/start").with(csrf()).contentType("application/json").content("{\"purpose\":\"login\",\"rememberMe\":false,\"loginHint\":\" A@Example.com \"}")).andExpect(status().isOk()).andReturn();
+  var session=(MockHttpSession)started.getRequest().getSession();
+  String first=mvc.perform(get("/api/v1/auth/google/authorization/google").session(session)).andExpect(status().is3xxRedirection()).andReturn().getResponse().getHeader("Location");
+  assertThat(java.net.URLDecoder.decode(first,java.nio.charset.StandardCharsets.UTF_8)).contains("login_hint=a@example.com","state=","nonce=","code_challenge=").doesNotContain("prompt=select_account");
+  mvc.perform(post("/api/v1/auth/google/start").session(session).with(csrf()).contentType("application/json").content("{\"purpose\":\"login\",\"rememberMe\":false}")).andExpect(status().isOk());
+  String second=mvc.perform(get("/api/v1/auth/google/authorization/google").session(session)).andExpect(status().is3xxRedirection()).andReturn().getResponse().getHeader("Location");
+  assertThat(second).contains("prompt=select_account").doesNotContain("login_hint");
+ }
+
 }

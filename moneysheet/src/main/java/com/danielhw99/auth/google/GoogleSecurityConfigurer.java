@@ -31,9 +31,14 @@ public class GoogleSecurityConfigurer {
   var delegate=new DefaultOAuth2AuthorizationRequestResolver(clients,"/api/v1/auth/google/authorization");
   delegate.setAuthorizationRequestCustomizer(builder->{OAuth2AuthorizationRequestCustomizers.withPkce().accept(builder);builder.additionalParameters(parameters->parameters.put("prompt","select_account"));});
   OAuth2AuthorizationRequestResolver resolver=new OAuth2AuthorizationRequestResolver(){
+   private OAuth2AuthorizationRequest hinted(OAuth2AuthorizationRequest value,HttpServletRequest request){
+    var flow=(GoogleFlowStore.Flow)request.getAttribute(GoogleFlowStore.CALLBACK_FLOW);
+    if(value==null||flow.loginHint()==null)return value;
+    return OAuth2AuthorizationRequest.from(value).additionalParameters(parameters->{parameters.remove("prompt");parameters.put("login_hint",flow.loginHint());}).build();
+   }
    private void check(HttpServletRequest request){if(banners.getAdminPort()!=0&&banners.getAdminPort()==request.getLocalPort())throw new OAuth2AuthenticationException("access_denied");try{var flow=flows.flow(request.getSession(false),false);if(flow.protocol()!=GoogleFlowStore.Protocol.OIDC)throw new OAuth2AuthenticationException("invalid_request");request.setAttribute(GoogleFlowStore.CALLBACK_FLOW,flow);}catch(RuntimeException invalid){throw new OAuth2AuthenticationException("invalid_request");}}
-   @Override public OAuth2AuthorizationRequest resolve(HttpServletRequest request){if(!request.getRequestURI().startsWith("/api/v1/auth/google/authorization/"))return null;check(request);return delegate.resolve(request);}
-   @Override public OAuth2AuthorizationRequest resolve(HttpServletRequest request,String id){check(request);return delegate.resolve(request,id);}
+   @Override public OAuth2AuthorizationRequest resolve(HttpServletRequest request){if(!request.getRequestURI().startsWith("/api/v1/auth/google/authorization/"))return null;check(request);return hinted(delegate.resolve(request),request);}
+   @Override public OAuth2AuthorizationRequest resolve(HttpServletRequest request,String id){check(request);return hinted(delegate.resolve(request,id),request);}
   };
   http.addFilterBefore(new OncePerRequestFilter(){
    @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)throws java.io.IOException,ServletException{
