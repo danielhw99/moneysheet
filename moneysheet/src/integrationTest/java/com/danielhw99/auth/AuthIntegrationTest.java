@@ -382,4 +382,61 @@ class AuthIntegrationTest {
   assertThat(saved.getTermsAgreedDate()).isNotNull().isEqualTo(saved.getPrivacyAgreedDate());
   assertThat(saved.getAgeConfirmedDate()).isEqualTo(saved.getPrivacyAgreedDate());
  }
+
+ @Test void logoutAllInvalidatesMultipleDevicesButPreservesOtherUsersAndAllowsFreshLogin() throws Exception {
+  var user=rememberUser();var first=grant(user);var second=grant(user);
+  var other=rememberUser();var otherGrant=grant(other);
+  var sessionResult=restore(first.cookieValue()).andExpect(status().isOk()).andReturn();
+  var session=(MockHttpSession)sessionResult.getRequest().getSession(false);
+  var currentCookie=sessionResult.getResponse().getCookie("MS_REMEMBER");
+  var passwordSession=mvc.perform(post("/api/v1/auth/login").with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+    .contentType("application/json").content(mapper.writeValueAsString(java.util.Map.of("email",user.getEmail(),"password",REMEMBER_PASSWORD,"rememberMe",false))))
+    .andExpect(status().isOk()).andReturn().getRequest().getSession(false);
+  mvc.perform(post("/api/v1/auth/logout-all").session(session).with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+    .andExpect(status().isNoContent()).andExpect(cookie().maxAge("JSESSIONID",0)).andExpect(cookie().maxAge("MS_REMEMBER",0));
+  assertThat(session.isInvalid()).isTrue();
+  mvc.perform(get("/api/v1/me").session((MockHttpSession)passwordSession)).andExpect(status().isUnauthorized());
+  restore(currentCookie.getValue()).andExpect(status().isUnauthorized());
+  restore(second.cookieValue()).andExpect(status().isUnauthorized());
+  assertThat(users.findById(user.getId()).orElseThrow().getSessionVersion()).isEqualTo(user.getSessionVersion()+1);
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM remember_login_tokens WHERE user_id=? AND revoked_at IS NULL",Long.class,user.getId())).isZero();
+  assertThat(remember.sessionValid(otherGrant.principal())).isTrue();
+  assertThat(users.findById(user.getId()).orElseThrow().getEmail()).isEqualTo(user.getEmail());
+  var fresh=grant(users.findById(user.getId()).orElseThrow());
+  restore(fresh.cookieValue()).andExpect(status().isOk());
+ }
+ @Test void logoutAllTransactionRollsBackVersionAndEveryProofTogether(){
+  var user=rememberUser();var first=grant(user);var second=grant(user);
+  new org.springframework.transaction.support.TransactionTemplate(tm).executeWithoutResult(status->{
+   remember.logoutAll(first.principal());status.setRollbackOnly();
+  });
+  assertThat(users.findById(user.getId()).orElseThrow().getSessionVersion()).isEqualTo(user.getSessionVersion());
+  assertThat(remember.sessionValid(first.principal())).isTrue();
+  assertThat(remember.sessionValid(second.principal())).isTrue();
+ }
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(strings={"restore","entry","password","google"})
+ void logoutAllRacesCannotReviveOldCredentials(String operation) throws Exception {
+  var user=rememberUser();var granted=grant(user);
+  var principal=com.danielhw99.auth.security.AuthPrincipal.from(user);
+  var start=new CountDownLatch(1);
+  try(var executor=Executors.newFixedThreadPool(2)){
+   var request=executor.submit(()->{
+    start.await();
+    try{
+     return switch(operation){
+      case "restore" -> remember.restore(granted.cookieValue());
+      case "entry" -> remember.enter(granted.principal(),granted.cookieValue());
+      default -> remember.login(principal,true,null);
+     };
+    }catch(ApiException e){assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED);return null;}
+   });
+   var logout=executor.submit(()->{start.await();remember.logoutAll(principal);return true;});
+   start.countDown();
+   var late=request.get(10,TimeUnit.SECONDS);assertThat(logout.get(10,TimeUnit.SECONDS)).isTrue();
+   if(late!=null)assertThat(remember.sessionValid(late.principal())).isFalse();
+   assertThatThrownBy(()->remember.restore(granted.cookieValue())).isInstanceOf(ApiException.class);
+   assertThatThrownBy(()->remember.login(principal,true,null)).isInstanceOf(ApiException.class);
+  }
+ }
 }

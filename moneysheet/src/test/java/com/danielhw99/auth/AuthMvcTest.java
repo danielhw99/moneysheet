@@ -244,6 +244,7 @@ class AuthMvcTest {
   mvc.perform(post("/api/v1/auth/logout-all").session(session).with(csrf()))
     .andExpect(status().isNoContent()).andExpect(content().string(""))
     .andExpect(cookie().maxAge("JSESSIONID",0)).andExpect(cookie().maxAge("MS_REMEMBER",0));
+  verify(remember).logoutAll(principal);
   org.assertj.core.api.Assertions.assertThat(session.isInvalid()).isTrue();
   mvc.perform(get("/api/v1/me")).andExpect(status().isUnauthorized());
  }
