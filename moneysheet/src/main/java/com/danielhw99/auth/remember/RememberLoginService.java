@@ -36,6 +36,19 @@ public class RememberLoginService {
     .filter(t->t.getUser().getId().equals(principal.userId())).ifPresent(t->t.revoke(clock.instant()));
   revokePresented(cookie);
  }
+ /** Invalidate all credentials under the same owner lock used by login, restore and entry. */
+ @Transactional public void logoutAll(AuthPrincipal principal){
+  if(principal==null)throw new ApiException(ErrorCode.UNAUTHENTICATED);
+  var user=users.findWithLockingById(principal.userId()).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED));
+  if(!user.isEmailVerified()||user.getSessionVersion()!=principal.sessionVersion())throw new ApiException(ErrorCode.UNAUTHENTICATED);
+  if(principal.rememberSelector()!=null){
+   var selector=RememberProof.selectorBytes(principal.rememberSelector()).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED));
+   var token=tokens.findLocked(selector).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED));
+   if(!token.getUser().getId().equals(user.getId())||!token.active(clock.instant(),user.getSessionVersion()))throw new ApiException(ErrorCode.UNAUTHENTICATED);
+  }
+  user.invalidateSessions();
+  tokens.revokeAll(user.getId(),java.time.LocalDateTime.ofInstant(clock.instant(),java.time.ZoneOffset.UTC));
+ }
  // AccountService already holds the owner lock; join its password-change transaction.
  @Transactional public void revokeAll(Long owner){tokens.revokeAll(owner,java.time.LocalDateTime.ofInstant(clock.instant(),java.time.ZoneOffset.UTC));}
  private java.util.Map<Long,com.danielhw99.user.entity.User> lockOwners(Long target,String cookie){
