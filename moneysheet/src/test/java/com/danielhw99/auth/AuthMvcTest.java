@@ -224,4 +224,27 @@ class AuthMvcTest {
   mvc.perform(post("/api/v1/auth/signup").session(session).header("X-CSRF-TOKEN",token).contentType("application/json").content(validSignup())).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
   org.assertj.core.api.Assertions.assertThat(session.getId()).isEqualTo(id);mvc.perform(get("/api/v1/me").session(session)).andExpect(status().isOk());verify(login,times(1)).authenticate(any());
  }
+
+ @Test void logoutAllRequiresAuthenticationAndCsrf() throws Exception {
+  mvc.perform(post("/api/v1/auth/logout-all").with(csrf())).andExpect(status().isUnauthorized());
+  mvc.perform(post("/api/v1/auth/logout-all")).andExpect(status().isForbidden());
+  mvc.perform(post("/api/v1/auth/logout-all").with(csrf().useInvalidToken())).andExpect(status().isForbidden());
+ }
+ @Test void logoutAllEndsCurrentSessionAndClearsBothCookies() throws Exception {
+  var principal=new com.danielhw99.auth.security.AuthPrincipal(1L,"user@example.com","Nick");
+  var user=new com.danielhw99.user.entity.User("user@example.com","user@example.com","Nick","hash","v1",java.time.LocalDateTime.now());
+  org.springframework.test.util.ReflectionTestUtils.setField(user,"id",1L);
+  when(users.findById(1L)).thenReturn(java.util.Optional.of(user));
+  var session=new org.springframework.mock.web.MockHttpSession();
+  var context=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+  context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(principal,null,java.util.List.of()));
+  session.setAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,context);
+  session.setAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LOGIN_AT,java.time.Instant.now());
+  session.setAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LAST_SEEN,java.time.Instant.now());
+  mvc.perform(post("/api/v1/auth/logout-all").session(session).with(csrf()))
+    .andExpect(status().isNoContent()).andExpect(content().string(""))
+    .andExpect(cookie().maxAge("JSESSIONID",0)).andExpect(cookie().maxAge("MS_REMEMBER",0));
+  org.assertj.core.api.Assertions.assertThat(session.isInvalid()).isTrue();
+  mvc.perform(get("/api/v1/me")).andExpect(status().isUnauthorized());
+ }
 }
