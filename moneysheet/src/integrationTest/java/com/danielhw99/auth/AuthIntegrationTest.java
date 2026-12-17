@@ -419,22 +419,21 @@ class AuthIntegrationTest {
  void logoutAllRacesCannotReviveOldCredentials(String operation) throws Exception {
   var user=rememberUser();var granted=grant(user);
   var principal=com.danielhw99.auth.security.AuthPrincipal.from(user);
-  var start=new CountDownLatch(1);
-  try(var executor=Executors.newFixedThreadPool(2)){
-   var request=executor.submit(()->{
-    start.await();
-    try{
-     return switch(operation){
-      case "restore" -> remember.restore(granted.cookieValue());
-      case "entry" -> remember.enter(granted.principal(),granted.cookieValue());
-      default -> remember.login(principal,true,null);
-     };
-    }catch(ApiException e){assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED);return null;}
+  try(var executor=Executors.newSingleThreadExecutor()){
+   var pending=new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<com.danielhw99.auth.remember.RememberGrant>>();
+   new org.springframework.transaction.support.TransactionTemplate(tm).executeWithoutResult(status->{
+    users.findWithLockingById(user.getId()).orElseThrow();
+    pending.set(executor.submit(()->switch(operation){
+     case "restore" -> remember.restore(granted.cookieValue());
+     case "entry" -> remember.enter(granted.principal(),granted.cookieValue());
+     default -> remember.login(principal,true,null);
+    }));
+    awaitRememberOwnerLockWait(user.getId());
+    remember.logoutAll(principal);
    });
-   var logout=executor.submit(()->{start.await();remember.logoutAll(principal);return true;});
-   start.countDown();
-   var late=request.get(10,TimeUnit.SECONDS);assertThat(logout.get(10,TimeUnit.SECONDS)).isTrue();
-   if(late!=null)assertThat(remember.sessionValid(late.principal())).isFalse();
+   assertThatThrownBy(()->pending.get().get(20,TimeUnit.SECONDS))
+    .hasCauseInstanceOf(ApiException.class)
+    .satisfies(error->assertThat(((ApiException)error.getCause()).getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED));
    assertThatThrownBy(()->remember.restore(granted.cookieValue())).isInstanceOf(ApiException.class);
    assertThatThrownBy(()->remember.login(principal,true,null)).isInstanceOf(ApiException.class);
   }

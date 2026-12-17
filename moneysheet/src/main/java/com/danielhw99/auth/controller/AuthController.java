@@ -118,7 +118,7 @@ public class AuthController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary="모든 기기 로그아웃", description="인증된 세션과 CSRF가 필요하며 요청 본문은 없습니다. 사용자 세션 버전을 증가시키고 모든 로그인 유지 증명을 폐기합니다. 성공 204 후 현재 세션과 쿠키도 정리하며 자동 재로그인하지 않습니다. 다른 기기는 다음 요청에서 401을 받습니다. 업무 기록과 Google 연결은 보존합니다.")
     public void logoutAll(HttpServletRequest request,HttpServletResponse response) throws java.io.IOException {
-        if(request.getInputStream().read()!=-1)throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.VALIDATION);
+        if(request.getContentLengthLong()>0 || request.getInputStream().read()!=-1)throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.VALIDATION);
         var session=request.getSession(false);
         if(session==null)throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.UNAUTHENTICATED);
         synchronized(session){

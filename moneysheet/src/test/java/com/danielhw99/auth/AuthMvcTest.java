@@ -241,6 +241,12 @@ class AuthMvcTest {
   session.setAttribute(org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,context);
   session.setAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LOGIN_AT,java.time.Instant.now());
   session.setAttribute(com.danielhw99.auth.security.SessionExpiryFilter.LAST_SEEN,java.time.Instant.now());
+  mvc.perform(post("/api/v1/auth/logout-all").session(session).with(csrf())
+    .contentType("application/x-www-form-urlencoded").content("unwanted=1")
+    .with(request->{try{request.getInputStream().readAllBytes();}catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}return request;}))
+    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION"));
+  verify(remember,never()).logoutAll(any());
+  org.assertj.core.api.Assertions.assertThat(session.isInvalid()).isFalse();
   mvc.perform(post("/api/v1/auth/logout-all").session(session).with(csrf()))
     .andExpect(status().isNoContent()).andExpect(content().string(""))
     .andExpect(cookie().maxAge("JSESSIONID",0)).andExpect(cookie().maxAge("MS_REMEMBER",0));
