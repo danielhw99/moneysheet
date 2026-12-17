@@ -28,10 +28,12 @@ class AuthOpenApiTest {
  }
  @Test void cookieAndCsrfAreRequiredTogetherForLogout() {
   var api=new OpenApiConfiguration().moneySheetOpenApi()
+    .path("/api/v1/auth/logout-all",new PathItem().post(new Operation()))
     .path("/api/v1/auth/logout",new PathItem().post(new Operation()))
     .path("/api/v1/auth/login",new PathItem().post(new Operation()))
     .path("/api/v1/me",new PathItem().get(new Operation()));
   new AuthOpenApiConfiguration().sessionAndCsrfDocumentation().customise(api);
+  assertThat(api.getPaths().get("/api/v1/auth/logout-all").getPost().getSecurity().getFirst()).containsOnlyKeys("csrfToken","sessionCookie");
   assertThat(api.getPaths().get("/api/v1/auth/logout").getPost().getSecurity()).hasSize(1);
   assertThat(api.getPaths().get("/api/v1/auth/logout").getPost().getSecurity().getFirst()).containsKeys("csrfToken","sessionCookie");
   assertThat(api.getPaths().get("/api/v1/auth/login").getPost().getSecurity().getFirst()).containsOnlyKeys("csrfToken");

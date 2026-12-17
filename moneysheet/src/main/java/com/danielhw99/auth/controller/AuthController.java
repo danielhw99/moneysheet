@@ -114,6 +114,21 @@ public class AuthController {
         }
     }
 
+    @PostMapping("/logout-all")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary="모든 기기 로그아웃", description="인증된 세션과 CSRF가 필요하며 요청 본문은 없습니다. 사용자 세션 버전을 증가시키고 모든 로그인 유지 증명을 폐기합니다. 성공 204 후 현재 세션과 쿠키도 정리하며 자동 재로그인하지 않습니다. 다른 기기는 다음 요청에서 401을 받습니다. 업무 기록과 Google 연결은 보존합니다.")
+    public void logoutAll(HttpServletRequest request,HttpServletResponse response) throws java.io.IOException {
+        if(request.getContentLengthLong()>0 || request.getInputStream().read()!=-1)throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.VALIDATION);
+        var session=request.getSession(false);
+        if(session==null)throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.UNAUTHENTICATED);
+        synchronized(session){
+            var authentication=SecurityContextHolder.getContext().getAuthentication();
+            var principal=authentication!=null&&authentication.getPrincipal() instanceof com.danielhw99.auth.security.AuthPrincipal value?value:null;
+            remember.logoutAll(principal);
+            endCurrentSession(request,response);
+        }
+    }
+
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary="로그아웃", description="현재 브라우저의 세션·로그인 유지 증명을 폐기합니다. 세션 만료 후에도 CSRF를 취득해 호출할 수 있습니다.")
@@ -121,6 +136,10 @@ public class AuthController {
         var authentication=SecurityContextHolder.getContext().getAuthentication();
         var principal=authentication!=null&&authentication.getPrincipal() instanceof com.danielhw99.auth.security.AuthPrincipal value?value:null;
         remember.logout(principal,rememberCookies.read(request));
+        endCurrentSession(request,response);
+    }
+
+    private void endCurrentSession(HttpServletRequest request,HttpServletResponse response) {
         rememberCookies.write(response,new com.danielhw99.auth.remember.RememberGrant(null,null,null));
         var logout = new SecurityContextLogoutHandler();
         // Other in-flight requests may hold the session context; retain their principal for version checks.

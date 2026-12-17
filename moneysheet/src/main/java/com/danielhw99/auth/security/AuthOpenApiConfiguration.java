@@ -22,7 +22,7 @@ public class AuthOpenApiConfiguration {
             openApi.getPaths().forEach((path,item)->item.readOperationsMap().forEach((method,operation)->{
                 var requirement=new SecurityRequirement();
                 String protectedPath=path.replaceFirst("^/api/v2/", "/api/v1/");
-                if((protectedPath.equals("/api/v1/me") || protectedPath.startsWith("/api/v1/me/")) || protectedPath.equals("/api/v1/auth/logout")
+                if((protectedPath.equals("/api/v1/me") || protectedPath.startsWith("/api/v1/me/")) || (protectedPath.equals("/api/v1/auth/logout") || protectedPath.equals("/api/v1/auth/logout-all"))
                         || protectedPath.equals("/api/v1/categories") || protectedPath.startsWith("/api/v1/categories/")
                         || protectedPath.equals("/api/v1/payment-methods") || protectedPath.startsWith("/api/v1/payment-methods/") || protectedPath.startsWith("/api/v1/months/")
                         || protectedPath.startsWith("/api/v1/analysis/") || protectedPath.startsWith("/api/v1/summaries/") || protectedPath.startsWith("/api/v1/admin/")) requirement.addList("sessionCookie");
