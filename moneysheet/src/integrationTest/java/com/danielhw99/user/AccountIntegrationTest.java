@@ -86,6 +86,32 @@ class AccountIntegrationTest {
   jdbc.update("INSERT INTO monthly_cash_flows(monthly_budget_id,occurred_on,occurred_time,title,amount,kind,created_at,updated_at) VALUES (?,'2026-11-01','12:00','Income',100,'INCOME',NOW(6),NOW(6))",budget);
   return budget;
  }
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+ void confirmedDeletionRequiresSessionCsrfAndMatchingOwner(boolean googleOnly) throws Exception {
+  long id=account(),other=account();
+  var session=login(id,PASSWORD);
+  var second=login(id,PASSWORD);
+  long budget=seed(id);
+  if(googleOnly){
+   jdbc.update("UPDATE users SET password_hash=NULL WHERE id=?",id);
+   jdbc.update("INSERT INTO google_accounts(user_id,subject,email,created_at,updated_at) VALUES (?,?,?,NOW(6),NOW(6))",id,"confirmed-"+id,users.findById(id).orElseThrow().getEmail());
+  }
+  String path="/api/v1/me/confirmed-deletion";
+  String body="{\"expectedUserId\":\""+id+"\"}";
+  mvc.perform(post(path).with(csrf()).contentType("application/json").content(body)).andExpect(status().isUnauthorized());
+  mvc.perform(post(path).session(session).contentType("application/json").content(body)).andExpect(status().isForbidden());
+  mvc.perform(post(path).session(session).with(csrf()).contentType("application/json").content("{}")).andExpect(status().isBadRequest());
+  mvc.perform(post(path).session(session).with(csrf()).contentType("application/json").content("{\"expectedUserId\":\""+other+"\"}")).andExpect(status().isConflict());
+  assertThat(users.findById(id)).isPresent();
+  mvc.perform(post(path).session(session).with(csrf()).contentType("application/json").content(body)).andExpect(status().isNoContent());
+  assertThat(session.isInvalid()).isTrue();
+  assertThat(users.findById(id)).isEmpty();
+  assertThat(users.findById(other)).isPresent();
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM monthly_budgets WHERE id=?",Long.class,budget)).isZero();
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM google_accounts WHERE user_id=?",Long.class,id)).isZero();
+  mvc.perform(get("/api/v1/me").session(second)).andExpect(status().isUnauthorized());
+ }
  @Test void deletionRemovesAllOwnDataAndKeepsOtherUserAndSessions() throws Exception {
   long id=account(),other=account();long budget=seed(id),otherBudget=seed(other);var a=login(id,PASSWORD);var b=login(id,PASSWORD);var theirs=login(other,PASSWORD);
   jdbc.update("INSERT INTO daily_balance_checks(user_id,balance_date,actual_balance,locked,created_at,updated_at) VALUES (?, '2026-11-01', 100, 1, NOW(), NOW())",id);
