@@ -86,6 +86,20 @@ class AccountIntegrationTest {
   jdbc.update("INSERT INTO monthly_cash_flows(monthly_budget_id,occurred_on,occurred_time,title,amount,kind,created_at,updated_at) VALUES (?,'2026-11-01','12:00','Income',100,'INCOME',NOW(6),NOW(6))",budget);
   return budget;
  }
+ @Test void confirmedLogoutCannotRevokeAnotherDisplayedAccount() throws Exception {
+  long id=account(),other=account();
+  var session=login(id,PASSWORD);
+  var second=login(id,PASSWORD);
+  String path="/api/v1/auth/logout-all-confirmed";
+  String body="{\"expectedUserId\":\""+id+"\"}";
+  mvc.perform(post(path).with(csrf()).contentType("application/json").content(body)).andExpect(status().isUnauthorized());
+  mvc.perform(post(path).session(session).contentType("application/json").content(body)).andExpect(status().isForbidden());
+  mvc.perform(post(path).session(session).with(csrf()).contentType("application/json").content("{}")).andExpect(status().isBadRequest());
+  mvc.perform(post(path).session(session).with(csrf()).contentType("application/json").content("{\"expectedUserId\":\""+other+"\"}")).andExpect(status().isConflict());
+  mvc.perform(get("/api/v1/me").session(second)).andExpect(status().isOk());
+  mvc.perform(post(path).session(session).with(csrf()).contentType("application/json").content(body)).andExpect(status().isNoContent());
+  mvc.perform(get("/api/v1/me").session(second)).andExpect(status().isUnauthorized());
+ }
  @org.junit.jupiter.params.ParameterizedTest
  @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
  void confirmedDeletionRequiresSessionCsrfAndMatchingOwner(boolean googleOnly) throws Exception {

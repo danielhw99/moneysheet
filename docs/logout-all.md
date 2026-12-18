@@ -1,6 +1,8 @@
 # 모든 기기 로그아웃 — 앱 1.14.0 / BE #83
 
-POST /api/v1/auth/logout-all
+신규 FE는 POST /api/v1/auth/logout-all-confirmed에 {"expectedUserId":"7"}을 보낸다. CSRF와 세션 인증을 요구하며 확인한 ID와 세션 사용자가 다르면 409 CONFLICT로 거절한다. 이 검사는 세션 잠금 안에서 폐기 직전에 수행한다.
+
+이전 FE 호환용 POST /api/v1/auth/logout-all
 
 인증된 JSESSIONID와 X-CSRF-TOKEN이 필요하며 요청 본문은 보내지 않는다. 기존 POST /api/v1/auth/logout은 현재 브라우저만 종료한다.
 
@@ -23,7 +25,7 @@ POST /api/v1/auth/logout-all
 
 ## FE #141 연동
 
-1. 전체 기기 로그아웃 확인 후 최신 CSRF로 API를 호출한다.
+1. 전체 기기 로그아웃 확인 시 표시된 계정 ID를 보관하고 최신 CSRF와 함께 confirmed API를 호출한다.
 2. 204이면 로컬 프로필·인증 상태를 종료하고 로그인 선택 화면으로 이동한다. 자동 로그인/세션 복원을 호출하지 않는다.
 3. 이후 새 로그인을 시작할 때 CSRF를 다시 취득한다.
 4. 실패 응답은 표시하고 성공으로 처리하지 않는다. 네트워크 단절로 결과가 불확실하면 세션 재확인 또는 로그인 안내로 복구한다.
