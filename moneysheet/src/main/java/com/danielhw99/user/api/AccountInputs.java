@@ -8,6 +8,7 @@ public final class AccountInputs {
    @NotNull @Schema(accessMode=Schema.AccessMode.WRITE_ONLY,minLength=10,maxLength=20) String newPassword) {
   @Override public String toString(){return "Password[REDACTED]";}
  }
+ public record ConfirmedDeletion(@NotNull com.danielhw99.common.api.ApiId expectedUserId) { }
  public record Deletion(@NotNull @Schema(accessMode=Schema.AccessMode.WRITE_ONLY,minLength=1,maxLength=128) String currentPassword) {
   @Override public String toString(){return "Deletion[REDACTED]";}
  }
