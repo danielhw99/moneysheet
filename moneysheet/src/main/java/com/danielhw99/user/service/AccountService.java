@@ -43,6 +43,10 @@ public class AccountService {
    attempt.succeeded();
   }
  }
+ @Transactional public void deleteConfirmedAccount(Long id,long expectedUserId) {
+  if(id.longValue()!=expectedUserId)throw new ApiException(ErrorCode.CONFLICT);
+  deleteRecords(lock(id),id);
+ }
  @Transactional public void deleteAccount(Long id,String currentPassword) {
   var user=lock(id);confirm(user,currentPassword);deleteRecords(user,id);
  }

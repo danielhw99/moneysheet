@@ -26,6 +26,18 @@ class AccountServiceTest {
  @Test void wrongPasswordDoesNotModifyAccount(){var u=user();assertThatThrownBy(()->service.changePassword(7L,"wrong","a unique new password!")).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.INVALID_CREDENTIALS);assertThat(u.getPasswordHash()).isEqualTo("hash");assertThat(u.getSessionVersion()).isZero();verify(encoder,never()).encode(any());}
  @Test void passwordChangeEncodesAndRevokesAllOldVersions(){var u=user();when(encoder.matches(" current ","hash")).thenReturn(true);when(encoder.encode(" new secure phrase! ")).thenReturn("new-hash");service.changePassword(7L," current "," new secure phrase! ");assertThat(u.getPasswordHash()).isEqualTo("new-hash");assertThat(u.getSessionVersion()).isEqualTo(1);verify(remember).revokeAll(7L);}
  @Test void weakNewPasswordDoesNotRevoke(){var u=user();when(encoder.matches("current","hash")).thenReturn(true);assertThatThrownBy(()->service.changePassword(7L,"current","short")).isInstanceOf(ApiException.class);assertThat(u.getSessionVersion()).isZero();}
+ @Test void changedSessionCannotDeleteEitherAccount(){
+  assertThatThrownBy(()->service.deleteConfirmedAccount(7L,8L)).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.CONFLICT);
+  verifyNoInteractions(users,em,encoder);
+ }
+ @Test void confirmedDeletionUsesLockedSessionOwnerWithoutPassword(){
+  var owner=user();
+  var query=mock(jakarta.persistence.Query.class,RETURNS_SELF);
+  when(em.createNativeQuery(anyString())).thenReturn(query);
+  service.deleteConfirmedAccount(7L,7L);
+  verify(em).remove(owner);
+  verifyNoInteractions(encoder);
+ }
  @Test void wrongPasswordCannotDelete(){user();assertThatThrownBy(()->service.deleteAccount(7L,"wrong")).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.INVALID_CREDENTIALS);verifyNoInteractions(em);}
 
  @Test void concurrentNicknameCollisionReturnsFieldConflict(){

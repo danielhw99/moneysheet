@@ -119,11 +119,24 @@ public class AuthController {
     @Operation(summary="모든 기기 로그아웃", description="인증된 세션과 CSRF가 필요하며 요청 본문은 없습니다. 사용자 세션 버전을 증가시키고 모든 로그인 유지 증명을 폐기합니다. 성공 204 후 현재 세션과 쿠키도 정리하며 자동 재로그인하지 않습니다. 다른 기기는 다음 요청에서 401을 받습니다. 업무 기록과 Google 연결은 보존합니다.")
     public void logoutAll(HttpServletRequest request,HttpServletResponse response) throws java.io.IOException {
         if(request.getContentLengthLong()>0 || request.getInputStream().read()!=-1)throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.VALIDATION);
+        logoutAllFor(request,response,null);
+    }
+
+    @PostMapping("/logout-all-confirmed")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary="확인한 계정의 모든 기기 로그아웃",description="CSRF와 인증이 필요하며 expectedUserId가 현재 세션 계정과 일치할 때만 모든 세션을 폐기합니다. 불일치는 409로 거부합니다.")
+    public void logoutAllConfirmed(@Valid @RequestBody com.danielhw99.auth.dto.ConfirmedLogoutInput input,HttpServletRequest request,HttpServletResponse response){
+        logoutAllFor(request,response,input.expectedUserId().value());
+    }
+
+    private void logoutAllFor(HttpServletRequest request,HttpServletResponse response,Long expectedUserId){
         var session=request.getSession(false);
         if(session==null)throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.UNAUTHENTICATED);
         synchronized(session){
             var authentication=SecurityContextHolder.getContext().getAuthentication();
             var principal=authentication!=null&&authentication.getPrincipal() instanceof com.danielhw99.auth.security.AuthPrincipal value?value:null;
+            if(principal==null)throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.UNAUTHENTICATED);
+            if(expectedUserId!=null&&!expectedUserId.equals(principal.userId()))throw new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.CONFLICT);
             remember.logoutAll(principal);
             endCurrentSession(request,response);
         }
