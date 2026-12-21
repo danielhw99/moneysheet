@@ -148,6 +148,32 @@ class GoogleSecurityTest {
   try{handler.onAuthenticationSuccess(request,response,auth);assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isSameAs(saved);assertThat(flows.result(session,false).status()).isEqualTo("email_change_verified");assertThat(flows.result(session,false).owner()).isEqualTo(7L);}
   finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
  }
+ @Test void emailChangeFilterSuccessRetainsApplicationPrincipalForFollowingRequests()throws Exception{
+  var session=applicationSession();Object saved=session.getAttribute("SPRING_SECURITY_CONTEXT");flows.begin(session,"email_change",7L,0,false);var flow=flows.flow(session,false);
+  var request=new org.springframework.mock.web.MockHttpServletRequest(context.getServletContext());request.setSession(session);request.setAttribute(GoogleFlowStore.CALLBACK_FLOW,flow);
+  var response=new org.springframework.mock.web.MockHttpServletResponse();
+  var oidc=new org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser(java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER")),new org.springframework.security.oauth2.core.oidc.OidcIdToken("synthetic",java.time.Instant.now(),java.time.Instant.now().plusSeconds(300),java.util.Map.of("sub","subject","email","person@gmail.com","email_verified",true)));
+  var auth=org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(oidc,null,oidc.getAuthorities());
+  org.mockito.Mockito.when(context.getBean(GoogleAccountService.class).reauthenticate(org.mockito.ArgumentMatchers.eq(7L),org.mockito.ArgumentMatchers.eq(0L),org.mockito.ArgumentMatchers.any())).thenReturn(new com.danielhw99.auth.security.AuthPrincipal(7L,"existing@gmail.com","Existing",0));
+  var chain=context.getBean(org.springframework.security.web.FilterChainProxy.class);
+  var filter=chain.getFilterChains().stream().flatMap(c->c.getFilters().stream()).filter(f->f instanceof org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter).findFirst().orElseThrow();
+  var handler=(org.springframework.security.web.authentication.AuthenticationSuccessHandler)org.springframework.test.util.ReflectionTestUtils.getField(filter,"successHandler");
+  try{org.springframework.test.util.ReflectionTestUtils.invokeMethod(filter,"successfulAuthentication",request,response,mock(jakarta.servlet.FilterChain.class),auth);assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isSameAs(saved);assertThat(flows.result(session,false).status()).isEqualTo("email_change_verified");assertThat(flows.result(session,false).owner()).isEqualTo(7L);assertThat(((org.springframework.security.core.context.SecurityContext)session.getAttribute("SPRING_SECURITY_CONTEXT")).getAuthentication().getPrincipal()).isInstanceOf(com.danielhw99.auth.security.AuthPrincipal.class);}
+  finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+ }
+ @Test void emailChangeFilterIdentityRejectionRetainsApplicationPrincipal()throws Exception{
+  var session=applicationSession();Object saved=session.getAttribute("SPRING_SECURITY_CONTEXT");flows.begin(session,"email_change",7L,0,false);var flow=flows.flow(session,false);
+  var request=new org.springframework.mock.web.MockHttpServletRequest(context.getServletContext());request.setSession(session);request.setAttribute(GoogleFlowStore.CALLBACK_FLOW,flow);
+  var response=new org.springframework.mock.web.MockHttpServletResponse();
+  var oidc=new org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser(java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER")),new org.springframework.security.oauth2.core.oidc.OidcIdToken("synthetic",java.time.Instant.now(),java.time.Instant.now().plusSeconds(300),java.util.Map.of("sub","subject","email","person@gmail.com","email_verified",true)));
+  var auth=org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(oidc,null,oidc.getAuthorities());
+  org.mockito.Mockito.when(context.getBean(GoogleAccountService.class).reauthenticate(org.mockito.ArgumentMatchers.eq(7L),org.mockito.ArgumentMatchers.eq(0L),org.mockito.ArgumentMatchers.any())).thenThrow(new com.danielhw99.common.error.ApiException(com.danielhw99.common.error.ErrorCode.INVALID_CREDENTIALS));
+  var chain=context.getBean(org.springframework.security.web.FilterChainProxy.class);
+  var filter=chain.getFilterChains().stream().flatMap(c->c.getFilters().stream()).filter(f->f instanceof org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter).findFirst().orElseThrow();
+  var handler=(org.springframework.security.web.authentication.AuthenticationSuccessHandler)org.springframework.test.util.ReflectionTestUtils.getField(filter,"successHandler");
+  try{org.springframework.test.util.ReflectionTestUtils.invokeMethod(filter,"successfulAuthentication",request,response,mock(jakarta.servlet.FilterChain.class),auth);assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isSameAs(saved);assertThat(flows.result(session,false).status()).isEqualTo("error");assertThat(((org.springframework.security.core.context.SecurityContext)session.getAttribute("SPRING_SECURITY_CONTEXT")).getAuthentication().getPrincipal()).isInstanceOf(com.danielhw99.auth.security.AuthPrincipal.class);}
+  finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+ }
  @Test void identityStartRequiresCsrfAndReturnsNoStoreChallenge()throws Exception{
   mvc.perform(post("/api/v1/auth/google/identity/start").contentType("application/json").content("{}" )).andExpect(status().isForbidden());
   var response=mvc.perform(post("/api/v1/auth/google/identity/start").with(csrf()).contentType("application/json").content("{\"rememberMe\":true}")).andExpect(status().isOk()).andReturn().getResponse();

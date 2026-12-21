@@ -53,7 +53,13 @@ public class GoogleSecurityConfigurer {
     chain.doFilter(request,response);
    }
   },org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter.class);
-  http.oauth2Login(oauth->oauth.clientRegistrationRepository(clients).securityContextRepository(new NullSecurityContextRepository())
+  http.oauth2Login(oauth->{
+   oauth.addObjectPostProcessor(new org.springframework.security.config.ObjectPostProcessor<org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter>(){
+    @Override public <O extends org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter> O postProcess(O filter){
+     filter.setSecurityContextRepository(new NullSecurityContextRepository());return filter;
+    }
+   });
+   oauth.clientRegistrationRepository(clients).securityContextRepository(new NullSecurityContextRepository())
    .authorizationEndpoint(endpoint->endpoint.authorizationRequestResolver(resolver).authorizationRequestRepository(flows))
    .redirectionEndpoint(endpoint->endpoint.baseUri("/api/v1/auth/google/callback"))
    .authorizedClientRepository(new OAuth2AuthorizedClientRepository(){
@@ -88,7 +94,7 @@ public class GoogleSecurityConfigurer {
      }
      response.sendRedirect(properties.redirectUri().resolve("/?google="+("login".equals(flow.purpose())?"login":"account")).toASCIIString());
     }catch(RuntimeException invalid){fail(request,response);}}
-   }).failureHandler((request,response,error)->fail(request,response)));
+   }).failureHandler((request,response,error)->fail(request,response));});
  }
  private void clearAuthentication(HttpServletRequest request,HttpServletResponse response){var context=SecurityContextHolder.createEmptyContext();SecurityContextHolder.setContext(context);contexts.saveContext(context,request,response);}
  private void restore(HttpServletRequest request){SecurityContextHolder.setContext(contexts.loadDeferredContext(request).get());}
