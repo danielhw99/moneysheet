@@ -25,13 +25,16 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             .matcher(HttpMethod.POST,"/api/v1/auth/email-verifications/confirmation");
     private static final RequestMatcher EMAIL_CHANGE_SEND=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST,"/api/v1/me/email-change/challenges");
     private static final RequestMatcher EMAIL_CHANGE_CONFIRM=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST,"/api/v1/me/email-change/confirmations");
+    private static final RequestMatcher RESET_SEND=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST,"/api/v1/auth/password-resets");
+    private static final RequestMatcher RESET_CONFIRM=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST,"/api/v1/auth/password-resets/confirmations");
+    private static final RequestMatcher RESET_COMPLETE=PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST,"/api/v1/auth/password-resets/completion");
     private final SecurityErrorWriter errors;
     public AuthRateLimitFilter(AuthRateLimiter limiter,SecurityErrorWriter errors) { this.limiter=limiter;this.errors=errors; }
     @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)
             throws ServletException,IOException {
         boolean signup=SIGNUP.matches(request)||GOOGLE_SIGNUP.matches(request);
-        boolean confirm=CONFIRM.matches(request)||EMAIL_CHANGE_CONFIRM.matches(request);
-        boolean send=SEND.matches(request)||EMAIL_CHANGE_SEND.matches(request);
+        boolean confirm=CONFIRM.matches(request)||EMAIL_CHANGE_CONFIRM.matches(request)||RESET_CONFIRM.matches(request)||RESET_COMPLETE.matches(request);
+        boolean send=SEND.matches(request)||EMAIL_CHANGE_SEND.matches(request)||RESET_SEND.matches(request);
         if(RESTORE.matches(request) || signup || LOGIN.matches(request) || send || confirm || GOOGLE_START.matches(request) || GOOGLE_CALLBACK.matches(request)) {
             try {
                 if(RESTORE.matches(request)) limiter.restoreRequest(request.getRemoteAddr());
