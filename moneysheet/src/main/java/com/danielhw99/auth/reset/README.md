@@ -35,3 +35,5 @@ V23은 password_reset_challenges 테이블만 추가합니다. 코드에는 Pass
 단위 테스트는 정규화·Unicode 경계·비밀값 노출 방지, 만료·오답·재발송·재확인·재사용, SMTP 장애·Google 전용·미가입, 계정 ID/버전 변경과 세션 폐기를 검증합니다. 실제 보안 필터로 익명 접근·CSRF·IP 제한을 확인합니다.
 
 PasswordResetIntegrationTest는 격리 MySQL에서 API 전체 흐름, 기존 세션·로그인 유지 거부, 동시 제출, 오답 횟수 커밋과 V23 매핑을 검증하도록 작성했습니다. 후속 검증에는 SMTP를 지연시킨 동안 단일 연결 풀과 같은 계정 잠금을 다른 작업이 사용할 수 있는지, 이전 challengeId가 새 요청의 오답 횟수를 소모하지 않는지를 포함합니다. 실제 실행 여부는 PR 결과를 확인합니다. 운영 DB나 실제 SMTP를 테스트에 연결하지 않습니다.
+
+통합 테스트 초기화는 기존 AuthIntegrationTest의 legacy 계정 seed를 재사용하지 않고 컨텍스트마다 독립 MySQL 컨테이너에 전체 migration을 적용합니다. PasswordResetIntegrationTest는 연결4개를 허용하고 두 연결이 실제로 확보된 뒤 동시 재설정을 시작합니다. PasswordResetSmtpIntegrationTest는 별도 컨텍스트·별도 DB와 연결1개로 SMTP 대기 중 연결 반환을 검사합니다. 기존 AuthIntegrationTest 초기화·legacy seed·migration 검증은 변경하지 않습니다.

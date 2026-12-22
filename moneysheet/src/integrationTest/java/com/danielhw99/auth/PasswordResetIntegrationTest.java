@@ -2,7 +2,6 @@ package com.danielhw99.auth;
 
 import com.danielhw99.auth.reset.PasswordResetService;
 import com.danielhw99.auth.remember.RememberLoginService;
-import com.danielhw99.auth.security.AuthPrincipal;
 import com.danielhw99.user.entity.User;
 import com.danielhw99.user.repository.UserRepository;
 import java.time.LocalDateTime;
@@ -21,7 +20,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
@@ -32,9 +30,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","server.servlet.session.cookie.secure=false","spring.datasource.hikari.maximum-pool-size=1"})
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","server.servlet.session.cookie.secure=false","spring.datasource.hikari.maximum-pool-size=4"})
 @AutoConfigureMockMvc @Import(VerificationTestSupport.class)
-@ContextConfiguration(initializers=AuthIntegrationTest.Database.class)
+@ContextConfiguration(initializers=PasswordResetTestDatabase.class)
 class PasswordResetIntegrationTest {
  @Autowired MockMvc mvc;
  @Autowired JsonMapper mapper;
@@ -84,10 +82,19 @@ class PasswordResetIntegrationTest {
   assertThatThrownBy(()->reset.confirm(u.getEmail(),sent.challengeId(),correct)).isInstanceOf(com.danielhw99.common.error.ApiException.class);
  }
  @Test void concurrentDuplicateResetHasExactlyOneWinner()throws Exception{
-  var u=user();var proof=proof(u);var start=new CountDownLatch(1);
+  var u=user();var proof=proof(u);var ready=new CountDownLatch(2);var start=new CountDownLatch(1);
   try(var executor=Executors.newFixedThreadPool(2)){
-   var task=(java.util.concurrent.Callable<Boolean>)()->{start.await();try{reset.reset(u.getEmail(),proof.verificationToken(),NEW);return true;}catch(com.danielhw99.common.error.ApiException rejected){return false;}};
-   var first=executor.submit(task);var second=executor.submit(task);start.countDown();
+   var task=(java.util.concurrent.Callable<Boolean>)()->{
+    try{return new TransactionTemplate(transactionManager).execute(status->{
+     // Both independent DB connections must be acquired before either reset starts.
+     jdbc.queryForObject("SELECT 1",Integer.class);ready.countDown();
+     try{if(!start.await(10,TimeUnit.SECONDS))throw new IllegalStateException("test start timeout");}
+     catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IllegalStateException(interrupted);}
+     reset.reset(u.getEmail(),proof.verificationToken(),NEW);return true;
+    });}catch(com.danielhw99.common.error.ApiException rejected){return false;}
+   };
+   var first=executor.submit(task);var second=executor.submit(task);
+   try{assertThat(ready.await(10,TimeUnit.SECONDS)).isTrue();}finally{start.countDown();}
    assertThat(java.util.List.of(first.get(20,TimeUnit.SECONDS),second.get(20,TimeUnit.SECONDS))).containsExactlyInAnyOrder(true,false);
   }
   assertThat(users.findById(u.getId()).orElseThrow().getSessionVersion()).isEqualTo(u.getSessionVersion()+1);
@@ -105,28 +112,6 @@ class PasswordResetIntegrationTest {
   assertThat(first.challengeId()).hasSize(36);assertThat(users.findById(u.getId()).orElseThrow().getPasswordHash()).isEqualTo(u.getPasswordHash());
   assertThatThrownBy(()->reset.request(u.getEmail())).isInstanceOf(com.danielhw99.common.error.ApiException.class);
   assertThat(jdbc.queryForObject("SELECT request_count FROM password_reset_challenges WHERE email_key=?",Integer.class,u.getEmail())).isEqualTo(1);
- }
- @Test void delayedSmtpReleasesAccountLockAndTheOnlyPoolConnection()throws Exception{
-  var u=user();var entered=new CountDownLatch(1);var release=new CountDownLatch(1);
-  mailbox.resetDeliveryHooks.put(u.getEmail(),()->{
-   assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();entered.countDown();
-   try{if(!release.await(15,TimeUnit.SECONDS))throw new IllegalStateException("test delivery timeout");}
-   catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IllegalStateException(interrupted);}
-  });
-  try(var executor=Executors.newFixedThreadPool(2)){
-   var sending=executor.submit(()->reset.request(u.getEmail()));
-   try{
-    assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
-    var otherOperation=executor.submit(()->new TransactionTemplate(transactionManager).execute(status->{
-     var locked=users.findWithLockingById(u.getId()).orElseThrow();
-     assertThat(jdbc.queryForObject("SELECT code_hash FROM password_reset_challenges WHERE email_key=?",String.class,u.getEmail())).isNull();
-     return locked.getId();
-    }));
-    assertThat(otherOperation.get(5,TimeUnit.SECONDS)).isEqualTo(u.getId());
-   }finally{release.countDown();mailbox.resetDeliveryHooks.remove(u.getEmail());}
-   var sent=sending.get(10,TimeUnit.SECONDS);
-   assertThat(reset.confirm(u.getEmail(),sent.challengeId(),mailbox.codes.get(u.getEmail()))).isNotNull();
-  }
  }
  @Test void staleChallengeDoesNotSpendTheNewChallengesAttemptBudget(){
   var u=user();var old=reset.request(u.getEmail());
