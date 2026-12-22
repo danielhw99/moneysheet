@@ -12,10 +12,14 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import java.util.concurrent.atomic.AtomicBoolean;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
@@ -29,9 +33,14 @@ class PasswordResetServiceTest {
  final MutableClock clock=new MutableClock();
  final User user=new User("person@example.com","person@example.com","Fixture","old-hash","v1",LocalDateTime.now());
  final PasswordResetChallenge row=new PasswordResetChallenge("person@example.com");
- final PasswordResetService service=new PasswordResetService(rows,users,encoder,new PasswordPolicy(),mail,remember,clock,Validation.buildDefaultValidatorFactory().getValidator());
+ final PlatformTransactionManager transactions=mock(PlatformTransactionManager.class);
+ final AtomicBoolean inTransaction=new AtomicBoolean();
+ final PasswordResetService service=new PasswordResetService(rows,users,encoder,new PasswordPolicy(),mail,remember,clock,Validation.buildDefaultValidatorFactory().getValidator(),transactions);
  String code;
  @BeforeEach void setup(){
+  when(transactions.getTransaction(any())).thenAnswer(i->{inTransaction.set(true);return new SimpleTransactionStatus();});
+  doAnswer(i->{inTransaction.set(false);return null;}).when(transactions).commit(any());
+  doAnswer(i->{inTransaction.set(false);return null;}).when(transactions).rollback(any());
   ReflectionTestUtils.setField(user,"id",7L);user.verifyEmail();
   when(users.findIdByEmailKey("person@example.com")).thenReturn(Optional.of(7L));
   when(users.findWithLockingById(7L)).thenReturn(Optional.of(user));
@@ -123,6 +132,29 @@ class PasswordResetServiceTest {
  @Test void weakPasswordDoesNotConsumeValidProof(){
   var verified=proof();assertThatThrownBy(()->service.reset("person@example.com",verified.verificationToken(),"short")).isInstanceOf(ApiException.class);
   assertThat(row.consumed).isFalse();service.reset("person@example.com",verified.verificationToken(),"DifferentSecret123");
+ }
+ @Test void smtpRunsAfterCommitWithoutTransactionAndCodeActivatesOnlyAfterDelivery(){
+  doAnswer(i->{assertThat(inTransaction).isFalse();assertThat(row.codeHash).isNull();code=i.getArgument(1);return null;}).when(mail).verification(anyString(),anyString());
+  var sent=service.request("person@example.com");
+  assertThat(row.codeHash).isEqualTo("hash:"+code);verify(transactions,times(2)).commit(any());
+  assertThat(service.confirm("person@example.com",sent.challengeId(),code)).isNotNull();
+ }
+ @Test void aReplacedChallengeCannotBeActivatedByAnOlderDelivery(){
+  doAnswer(i->{row.challengeId=UUID.randomUUID().toString();row.codeHash="newer-hash";return null;}).when(mail).verification(anyString(),anyString());
+  var sent=service.request("person@example.com");assertThat(row.challengeId).isNotEqualTo(sent.challengeId());assertThat(row.codeHash).isEqualTo("newer-hash");
+ }
+ @Test void revokedAccountCannotActivateCodeAfterDelivery(){
+  doAnswer(i->{user.invalidateSessions();return null;}).when(mail).verification(anyString(),anyString());
+  service.request("person@example.com");assertThat(row.codeHash).isNull();
+ }
+ @Test void expiredDeliveryCannotActivateItsCode(){
+  doAnswer(i->{clock.advance(600);return null;}).when(mail).verification(anyString(),anyString());
+  service.request("person@example.com");assertThat(row.codeHash).isNull();
+ }
+ @Test void staleChallengeFailuresDoNotExhaustTheCurrentCode(){
+  var old=service.request("person@example.com");clock.advance(60);var current=service.request("person@example.com");String correct=code;
+  for(int i=0;i<6;i++)assertThatThrownBy(()->service.confirm("person@example.com",old.challengeId(),"000000")).isInstanceOf(ApiException.class);
+  assertThat(row.attempts).isZero();assertThat(service.confirm("person@example.com",current.challengeId(),correct)).isNotNull();
  }
  static final class MutableClock extends Clock {
   Instant value=Instant.parse("2026-12-22T00:00:00Z");

@@ -19,6 +19,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,7 +32,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","server.servlet.session.cookie.secure=false"})
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={"spring.jpa.hibernate.ddl-auto=validate","spring.flyway.enabled=false","server.servlet.session.cookie.secure=false","spring.datasource.hikari.maximum-pool-size=1"})
 @AutoConfigureMockMvc @Import(VerificationTestSupport.class)
 @ContextConfiguration(initializers=AuthIntegrationTest.Database.class)
 class PasswordResetIntegrationTest {
@@ -41,6 +44,7 @@ class PasswordResetIntegrationTest {
  @Autowired RememberLoginService remember;
  @Autowired VerificationTestSupport.Mailbox mailbox;
  @Autowired JdbcTemplate jdbc;
+ @Autowired PlatformTransactionManager transactionManager;
  static final String OLD="Old secret password!";
  static final String NEW="New secret password!";
  User user(){
@@ -102,4 +106,35 @@ class PasswordResetIntegrationTest {
   assertThatThrownBy(()->reset.request(u.getEmail())).isInstanceOf(com.danielhw99.common.error.ApiException.class);
   assertThat(jdbc.queryForObject("SELECT request_count FROM password_reset_challenges WHERE email_key=?",Integer.class,u.getEmail())).isEqualTo(1);
  }
+ @Test void delayedSmtpReleasesAccountLockAndTheOnlyPoolConnection()throws Exception{
+  var u=user();var entered=new CountDownLatch(1);var release=new CountDownLatch(1);
+  mailbox.resetDeliveryHooks.put(u.getEmail(),()->{
+   assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();entered.countDown();
+   try{if(!release.await(15,TimeUnit.SECONDS))throw new IllegalStateException("test delivery timeout");}
+   catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IllegalStateException(interrupted);}
+  });
+  try(var executor=Executors.newFixedThreadPool(2)){
+   var sending=executor.submit(()->reset.request(u.getEmail()));
+   try{
+    assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
+    var otherOperation=executor.submit(()->new TransactionTemplate(transactionManager).execute(status->{
+     var locked=users.findWithLockingById(u.getId()).orElseThrow();
+     assertThat(jdbc.queryForObject("SELECT code_hash FROM password_reset_challenges WHERE email_key=?",String.class,u.getEmail())).isNull();
+     return locked.getId();
+    }));
+    assertThat(otherOperation.get(5,TimeUnit.SECONDS)).isEqualTo(u.getId());
+   }finally{release.countDown();mailbox.resetDeliveryHooks.remove(u.getEmail());}
+   var sent=sending.get(10,TimeUnit.SECONDS);
+   assertThat(reset.confirm(u.getEmail(),sent.challengeId(),mailbox.codes.get(u.getEmail()))).isNotNull();
+  }
+ }
+ @Test void staleChallengeDoesNotSpendTheNewChallengesAttemptBudget(){
+  var u=user();var old=reset.request(u.getEmail());
+  jdbc.update("UPDATE password_reset_challenges SET sent_at=DATE_SUB(NOW(6),INTERVAL 61 SECOND) WHERE email_key=?",u.getEmail());
+  var current=reset.request(u.getEmail());String correct=mailbox.codes.get(u.getEmail());
+  for(int i=0;i<6;i++)assertThatThrownBy(()->reset.confirm(u.getEmail(),old.challengeId(),"000000")).isInstanceOf(com.danielhw99.common.error.ApiException.class);
+  assertThat(jdbc.queryForObject("SELECT attempts FROM password_reset_challenges WHERE email_key=?",Integer.class,u.getEmail())).isZero();
+  assertThat(reset.confirm(u.getEmail(),current.challengeId(),correct)).isNotNull();
+ }
+
 }

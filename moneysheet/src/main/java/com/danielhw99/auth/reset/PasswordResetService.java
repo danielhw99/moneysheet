@@ -23,6 +23,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class PasswordResetService {
@@ -38,10 +42,15 @@ public class PasswordResetService {
  private final RememberLoginService remember;
  private final Clock clock;
  private final Validator validator;
+ private final TransactionTemplate transactions;
+ private record Delivery(Sent sent,String email,String code,String codeHash) {
+  @Override public String toString(){return "PasswordResetDelivery[REDACTED]";}
+ }
  private final SecureRandom random=new SecureRandom();
  public PasswordResetService(PasswordResetRepository rows,UserRepository users,PasswordEncoder encoder,PasswordPolicy policy,
-   PasswordResetMailSender mail,RememberLoginService remember,Clock clock,Validator validator){
+   PasswordResetMailSender mail,RememberLoginService remember,Clock clock,Validator validator,PlatformTransactionManager transactionManager){
   this.rows=rows;this.users=users;this.encoder=encoder;this.policy=policy;this.mail=mail;this.remember=remember;this.clock=clock;this.validator=validator;
+  transactions=new TransactionTemplate(transactionManager);transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
  }
  // Every operation locks the account before the purpose-specific verification row.
  private User account(String email){
@@ -53,9 +62,22 @@ public class PasswordResetService {
   if(!validator.validateValue(LoginInput.class,"email",normalized).isEmpty())throw new ApiException(ErrorCode.VALIDATION);
   return normalized;
  }
- @Transactional
+ @Transactional(propagation=Propagation.NOT_SUPPORTED)
  public Sent request(String rawEmail){
-  String email=email(rawEmail);var user=account(email);
+  String email=email(rawEmail);
+  var delivery=Objects.requireNonNull(transactions.execute(status->prepare(email)));
+  if(delivery.code()!=null){
+   try{mail.verification(email,delivery.code());}
+   catch(RuntimeException unavailable){
+    org.slf4j.LoggerFactory.getLogger(PasswordResetService.class).warn("Password recovery delivery unavailable");
+    return delivery.sent();
+   }
+   transactions.executeWithoutResult(status->activate(delivery));
+  }
+  return delivery.sent();
+ }
+ private Delivery prepare(String email){
+  var user=account(email);
   rows.ensure(email);var row=rows.findLockedByEmailKey(email).orElseThrow();var now=clock.instant();
   if(row.sentAt!=null&&now.isBefore(row.sentAt.plusSeconds(60)))limited(now,row.sentAt.plusSeconds(60));
   if(row.windowStartedAt==null||!now.isBefore(row.windowStartedAt.plusSeconds(3600))){row.windowStartedAt=now;row.requestCount=0;}
@@ -66,22 +88,22 @@ public class PasswordResetService {
   row.userId=user==null?null:user.getId();row.sessionVersion=user==null?null:user.getSessionVersion();
   row.challengeId=UUID.randomUUID().toString();row.expiresAt=now.plusSeconds(600);row.sentAt=now;row.requestCount++;
   row.attempts=0;row.consumed=false;row.proofHash=null;row.codeHash=null;
-  if(user!=null&&user.hasPassword()){
-   try{
-    mail.verification(email,code);row.codeHash=codeHash;
-   }catch(RuntimeException unavailable){
-    // A provider failure must neither reveal account existence nor leave usable proof.
-    org.slf4j.LoggerFactory.getLogger(PasswordResetService.class).warn("Password recovery delivery unavailable");
-   }
-  }
-  return new Sent(row.challengeId,row.expiresAt,60);
+  boolean send=user!=null&&user.hasPassword();
+  return new Delivery(new Sent(row.challengeId,row.expiresAt,60),email,send?code:null,send?codeHash:null);
+ }
+ private void activate(Delivery delivery){
+  var user=account(delivery.email());var row=rows.findLockedByEmailKey(delivery.email()).orElse(null);
+  // SMTP ran after reservation commit. Never activate a replaced, expired or revoked challenge.
+  if(row!=null&&Objects.equals(row.challengeId,delivery.sent().challengeId())&&eligible(row,user)
+    &&!row.consumed&&row.expiresAt!=null&&clock.instant().isBefore(row.expiresAt))row.codeHash=delivery.codeHash();
  }
  @Transactional(noRollbackFor=ApiException.class)
  public Verified confirm(String rawEmail,String challengeId,String code){
   String email=email(rawEmail);var user=account(email);var row=rows.findLockedByEmailKey(email).orElseThrow(PasswordResetService::invalid);
   if(row.consumed||row.attempts>=5||row.expiresAt==null||!clock.instant().isBefore(row.expiresAt))throw invalid();
-  // Count mismatched challenge IDs as well as wrong codes, without resetting the guess budget.
-  if(!Objects.equals(row.challengeId,challengeId)||!eligible(row,user)||row.codeHash==null||code==null||!code.matches("[0-9]{6}")||!encoder.matches(code,row.codeHash)){
+  // Stale screens must not spend the current challenge's wrong-code budget.
+  if(!Objects.equals(row.challengeId,challengeId))throw invalid();
+  if(!eligible(row,user)||row.codeHash==null||code==null||!code.matches("[0-9]{6}")||!encoder.matches(code,row.codeHash)){
    row.attempts++;throw invalid();
   }
   byte[] bytes=new byte[32];random.nextBytes(bytes);String proof=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
