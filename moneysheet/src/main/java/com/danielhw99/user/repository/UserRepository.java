@@ -15,5 +15,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     long countNicknameConflicts(@org.springframework.data.repository.query.Param("nickname") String nickname,
             @org.springframework.data.repository.query.Param("excludedId") Long excludedId);
     boolean existsByEmailKey(String emailKey);
+    @org.springframework.data.jpa.repository.Query("select u.id from User u where u.emailKey=:email")
+    java.util.Optional<Long> findIdByEmailKey(@org.springframework.data.repository.query.Param("email") String email);
     java.util.Optional<User> findByEmailKey(String emailKey);
 }

@@ -50,7 +50,7 @@ public class SecurityConfiguration {
                     authorize.requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/banners","/api/v1/banners/*/image").permitAll();
                     authorize.requestMatchers("/api/v1/auth/csrf", "/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/session", "/api/v1/auth/logout",
                         "/api/v1/auth/google/identity/start", "/api/v1/auth/google/identity/credential", "/api/v1/auth/google/identity/cancel", "/api/v1/auth/google/status", "/api/v1/auth/google/start", "/api/v1/auth/google/signup", "/api/v1/auth/google/cancel", "/api/v1/auth/google/callback", "/api/v1/auth/google/authorization/**",
-                        "/api/v1/auth/email-verifications", "/api/v1/auth/email-verifications/confirmation").permitAll();
+                        "/api/v1/auth/password-resets", "/api/v1/auth/password-resets/confirmations", "/api/v1/auth/password-resets/completion", "/api/v1/auth/email-verifications", "/api/v1/auth/email-verifications/confirmation").permitAll();
                     if (environment.matchesProfiles("local")) {
                         authorize.requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll();
                     }
