@@ -32,11 +32,12 @@
 
 [SummaryQueries](moneysheet/src/main/java/com/danielhw99/summary/repository/SummaryQueries.java)가 집계에 필요한 기록을 조회하고 [SummaryCalculator](moneysheet/src/main/java/com/danielhw99/summary/service/SummaryCalculator.java)가 금액을 계산합니다. 계산 규칙은 DB 연결 없이 단위 테스트로 검증할 수 있습니다.
 
-### 저장 응답이 끊겨도 같은 지출을 두 번 만들지 않습니다
+### 같은 요청 키를 사용한 재전송의 중복 저장을 방지합니다
 
 모바일에서 저장 직후 연결이 끊기면 사용자는 저장 결과를 모른 채 다시 시도할 수 있습니다. [IdempotentWrites](moneysheet/src/main/java/com/danielhw99/idempotency/IdempotentWrites.java)는 생성 요청에 포함된 `Idempotency-Key`를 사용자별로 관리하고 기록과 요청 처리 결과를 같은 트랜잭션에 저장합니다.
 
-- 같은 키와 같은 내용으로 재시도하면 기존 기록을 다시 조회합니다.
+- 동일한 `Idempotency-Key`와 같은 내용으로 재시도하면 기존 기록을 다시 조회합니다.
+- 키를 생략하거나 새 키로 재전송하면 별도 생성 요청으로 처리되어 같은 지출이 다시 저장될 수 있습니다.
 - 같은 키로 대상 월, 작업 종류 또는 입력 내용이 달라지면 `409 Conflict`를 반환합니다.
 
 ### 계정 변경 시점에 권한을 다시 확인합니다
