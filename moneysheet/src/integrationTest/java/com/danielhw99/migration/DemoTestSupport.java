@@ -26,7 +26,7 @@ import org.testcontainers.mysql.MySQLContainer;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties={
     "spring.jpa.hibernate.ddl-auto=validate", "spring.flyway.enabled=false",
     "server.servlet.session.cookie.secure=false", "moneysheet.banners.enabled=true",
-    "moneysheet.banners.admin-port=0"})
+    "moneysheet.email-change.notifications.enabled=false", "moneysheet.banners.admin-port=0"})
 @AutoConfigureMockMvc
 @Import(VerificationTestSupport.class)
 @ContextConfiguration(initializers=DemoTestSupport.Database.class)
@@ -47,6 +47,8 @@ abstract class DemoTestSupport {
         }
     }
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.danielhw99.user.email.EmailChangeMailSender changeMail;
     @Autowired JdbcTemplate jdbc;
     @Autowired UserRepository users;
     @Autowired DemoAccountRepository settings;

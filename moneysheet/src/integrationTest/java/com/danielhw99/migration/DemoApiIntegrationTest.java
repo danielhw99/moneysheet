@@ -10,6 +10,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.json.JsonMapper;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -65,14 +66,31 @@ class DemoApiIntegrationTest extends DemoTestSupport {
         mvc.perform(reset(admin.getId()).with(csrf())).andExpect(status().isConflict());
         mvc.perform(reset(owner).with(csrf())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value(2)).andExpect(jsonPath("$.changesAllowed").value(false));
-        org.assertj.core.api.Assertions.assertThat(balances.get(owner,month.atDay(1)).actualBalance()).isNull();
-        org.assertj.core.api.Assertions.assertThat(balances.get(admin.getId(),month.atDay(1)).actualBalance()).isEqualTo(90L);
-        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM monthly_budgets WHERE user_id=?",Long.class,owner)).isZero();
-        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment_methods WHERE user_id=?",Long.class,owner)).isEqualTo(6L);
-        org.assertj.core.api.Assertions.assertThat(budgets.prepare(owner,month).status()).isEqualTo("draft");
+        assertThat(balances.get(owner,month.atDay(1)).actualBalance()).isNull();
+        assertThat(balances.get(admin.getId(),month.atDay(1)).actualBalance()).isEqualTo(90L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM monthly_budgets WHERE user_id=?",Long.class,owner)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment_methods WHERE user_id=?",Long.class,owner)).isEqualTo(6L);
+        assertThat(budgets.prepare(owner,month).status()).isEqualTo("draft");
         balances.save(owner,month.atDay(1),75L,true);
         mvc.perform(reset(owner).with(csrf())).andExpect(status().isConflict());
-        org.assertj.core.api.Assertions.assertThat(balances.get(owner,month.atDay(1)).actualBalance()).isEqualTo(75L);
+        assertThat(balances.get(owner,month.atDay(1)).actualBalance()).isEqualTo(75L);
+    }
+
+    @Test void resetClearsAllFinancialTablesButKeepsSettingsAndGoogleIdentity() throws Exception {
+        long id = demo.getId();
+        long budget = com.danielhw99.user.AccountFixture.seed(jdbc,id);
+        jdbc.update("INSERT INTO google_accounts(user_id,subject,email,created_at,updated_at) VALUES (?,?,?,NOW(),NOW())",
+                id, "test-"+id, demo.getEmail());
+        jdbc.update("INSERT INTO user_profile_images(user_id,image_data) VALUES (?,?)",id,new byte[]{1,2,3});
+        mvc.perform(reset(id).session(login(demo)).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(reset(id).with(csrf())).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM monthly_budgets WHERE id=?",Long.class,budget)).isZero();
+        for (String table : java.util.List.of("categories","google_accounts","user_profile_images")) {
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM "+table+" WHERE user_id=?",Long.class,id)).isOne();
+        }
+        var saved = users.findById(id).orElseThrow();
+        assertThat(saved.getSessionVersion()).isZero();
+        assertThat(saved.getNickname()).isEqualTo(demo.getNickname());
     }
 
     @Test void ownPolicyDoesNotAcceptAnotherOwner() throws Exception {

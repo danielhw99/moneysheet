@@ -27,6 +27,22 @@ class DemoRepositoryIntegrationTest extends DemoTestSupport {
         assertThat(settings.current()).isEmpty();
     }
 
+    @Test void explicitPermissionChangesInvalidateSessionsAndRegrantDoesNotRestoreIt() {
+        var manager = user();
+        long id = manager.getId();
+        new TransactionTemplate(transactions).executeWithoutResult(status ->
+            jdbc.execute((ConnectionCallback<Void>) connection -> {
+                AdminAccess.change(connection,id,true);
+                DemoAccess.manage(connection,id,true);
+                assertThat(jdbc.queryForObject("SELECT demo_management FROM admin_memberships WHERE user_id=?",Boolean.class,id)).isTrue();
+                AdminAccess.change(connection,id,false);
+                AdminAccess.change(connection,id,true);
+                return null;
+            }));
+        assertThat(users.findById(id).orElseThrow().getSessionVersion()).isEqualTo(4L);
+        assertThat(jdbc.queryForObject("SELECT demo_management FROM admin_memberships WHERE user_id=?",Boolean.class,id)).isFalse();
+    }
+
     @Test void updateIsVersionedAndRollsBack() {
         long id = demo.getId();
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
