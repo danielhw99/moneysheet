@@ -11,7 +11,7 @@ public final class AdminAccess {
     private AdminAccess() { }
     public static void main(String[] args) {
         try {
-            if (args.length != 2 || !(args[0].equals("grant") || args[0].equals("revoke"))
+            if (args.length != 2 || !java.util.Set.of("grant", "revoke", "grant-demo", "revoke-demo", "bind-demo").contains(args[0])
                     || !args[1].matches("[1-9][0-9]{0,18}")) throw new IllegalArgumentException();
             long id = Long.parseLong(args[1]);
             String url = required("MIGRATION_DB_URL"), username = required("MIGRATION_DB_USERNAME");
@@ -20,7 +20,11 @@ public final class AdminAccess {
             try (var connection = DriverManager.getConnection(url, username, required("MIGRATION_DB_PASSWORD"))) {
                 connection.setAutoCommit(false);
                 try {
-                    change(connection, id, args[0].equals("grant"));
+                    switch (args[0]) {
+                        case "bind-demo" -> DemoAccess.bind(connection, id, required("DEMO_EXPECTED_EMAIL"));
+                        case "grant-demo", "revoke-demo" -> DemoAccess.manage(connection, id, args[0].equals("grant-demo"));
+                        default -> change(connection, id, args[0].equals("grant"));
+                    }
                     connection.commit();
                 } catch (Exception failure) { connection.rollback(); throw failure; }
             }
@@ -37,6 +41,7 @@ public final class AdminAccess {
                 if (!rows.next() || grant && !rows.getBoolean(1)) throw new IllegalArgumentException();
             }
         }
+        if (grant) DemoAccess.rejectDemo(connection, id);
         Boolean active = null;
         try (var statement = connection.prepareStatement("SELECT active FROM admin_memberships WHERE user_id=?")) {
             statement.setLong(1, id);
@@ -51,7 +56,7 @@ public final class AdminAccess {
         } else {
             String query = grant
                     ? "UPDATE admin_memberships SET active=TRUE,granted_at=?,revoked_at=NULL WHERE user_id=?"
-                    : "UPDATE admin_memberships SET active=FALSE,revoked_at=? WHERE user_id=?";
+                    : "UPDATE admin_memberships SET active=FALSE,demo_management=FALSE,revoked_at=? WHERE user_id=?";
             try (var statement = connection.prepareStatement(query)) {
                 statement.setObject(1, now); statement.setLong(2, id); statement.executeUpdate();
             }
