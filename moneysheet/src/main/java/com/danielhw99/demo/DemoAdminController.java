@@ -10,6 +10,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -38,6 +39,14 @@ public class DemoAdminController {
                                          @Valid @RequestBody DemoUpdate input) {
         return response(service.update(request, actor, input.expectedUserId().value(),
                 input.revision(), input.changesAllowed()));
+    }
+
+    public record DemoReset(@NotNull ApiId expectedUserId, @NotNull @Positive Long revision) { }
+
+    @PostMapping("/reset")
+    public ResponseEntity<DemoInfo> reset(HttpServletRequest request, @AuthenticationPrincipal AuthPrincipal actor,
+                                         @Valid @RequestBody DemoReset input) {
+        return response(service.reset(request, actor, input.expectedUserId().value(), input.revision()));
     }
 
     private ResponseEntity<DemoInfo> response(DemoAccountRepository.State state) {

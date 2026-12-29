@@ -47,6 +47,34 @@ class DemoApiIntegrationTest extends DemoTestSupport {
                 Map.of("expectedUserId",Long.toString(id),"revision",1,"changesAllowed",true))));
     }
 
+    @Autowired com.danielhw99.budget.service.BudgetService budgets;
+    @Autowired com.danielhw99.balance.service.DailyBalanceCheckService balances;
+
+    MockHttpServletRequestBuilder reset(long owner) {
+        return internal(post(URL+"/reset").session(session).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("expectedUserId",Long.toString(owner),"revision",1))));
+    }
+
+    @Test void resetPreservesIdentityAndRejectsReplayAfterNewWork() throws Exception {
+        var month = java.time.YearMonth.now(java.time.ZoneId.of("Asia/Seoul"));
+        long owner = demo.getId();
+        budgets.prepare(owner,month);
+        balances.save(owner,month.atDay(1),45L,true);
+        balances.save(admin.getId(),month.atDay(1),90L,true);
+        mvc.perform(reset(owner)).andExpect(status().isForbidden());
+        mvc.perform(reset(admin.getId()).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(reset(owner).with(csrf())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value(2)).andExpect(jsonPath("$.changesAllowed").value(false));
+        org.assertj.core.api.Assertions.assertThat(balances.get(owner,month.atDay(1)).actualBalance()).isNull();
+        org.assertj.core.api.Assertions.assertThat(balances.get(admin.getId(),month.atDay(1)).actualBalance()).isEqualTo(90L);
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM monthly_budgets WHERE user_id=?",Long.class,owner)).isZero();
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment_methods WHERE user_id=?",Long.class,owner)).isEqualTo(6L);
+        org.assertj.core.api.Assertions.assertThat(budgets.prepare(owner,month).status()).isEqualTo("draft");
+        balances.save(owner,month.atDay(1),75L,true);
+        mvc.perform(reset(owner).with(csrf())).andExpect(status().isConflict());
+        org.assertj.core.api.Assertions.assertThat(balances.get(owner,month.atDay(1)).actualBalance()).isEqualTo(75L);
+    }
+
     @Test void ownPolicyDoesNotAcceptAnotherOwner() throws Exception {
         String path = "/api/v1/me/account-policy";
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
