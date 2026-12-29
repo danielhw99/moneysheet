@@ -47,6 +47,17 @@ class DemoApiIntegrationTest extends DemoTestSupport {
                 Map.of("expectedUserId",Long.toString(id),"revision",1,"changesAllowed",true))));
     }
 
+    @Test void ownPolicyDoesNotAcceptAnotherOwner() throws Exception {
+        String path = "/api/v1/me/account-policy";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).session(login(demo))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.changesAllowed").value(false))
+                .andExpect(jsonPath("$.reason").value("DEMO_ACCOUNT_PROTECTED"));
+        mvc.perform(get(path).session(session).param("userId",demo.getId().toString()))
+                .andExpect(jsonPath("$.userId").value(admin.getId().toString()))
+                .andExpect(jsonPath("$.changesAllowed").value(true));
+    }
+
     @Test void separatePermissionAndDirectSessionRequired() throws Exception {
         mvc.perform(internal(get(URL))).andExpect(status().isUnauthorized());
         mvc.perform(get(URL).session(session)).andExpect(status().isNotFound());
