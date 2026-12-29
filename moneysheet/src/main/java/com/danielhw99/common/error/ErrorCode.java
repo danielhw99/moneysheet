@@ -7,6 +7,7 @@ public enum ErrorCode {
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호를 확인해주세요."),
     CSRF_INVALID(HttpStatus.FORBIDDEN, "요청 인증 정보를 확인해주세요."),
+    DEMO_ACCOUNT_PROTECTED(HttpStatus.FORBIDDEN, "시연 계정의 변경이 제한되어 있습니다."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 정보를 찾을 수 없습니다."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
