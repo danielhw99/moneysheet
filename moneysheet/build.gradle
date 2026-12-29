@@ -66,8 +66,8 @@ dependencies {
 // Fast tests do not require Docker. Full check intentionally requires a Docker host.
 sourceSets {
     integrationTest {
-        compileClasspath += sourceSets.main.output
-        runtimeClasspath += sourceSets.main.output
+        compileClasspath += sourceSets.main.output + sourceSets.migration.output.classesDirs
+        runtimeClasspath += sourceSets.main.output + sourceSets.migration.output.classesDirs
         resources.srcDir 'src/migration/resources'
     }
 }
@@ -103,7 +103,7 @@ tasks.register('migrationDist', Sync) {
 // Explicit operator tool; does not run with the application.
 tasks.register('adminAccess', JavaExec) {
     group = 'database'
-    description = 'Explicitly grant or revoke banner administrator membership'
+    description = 'Manage administrator permissions or register a verified demo account'
     classpath = sourceSets.migration.runtimeClasspath
     mainClass = 'com.danielhw99.migration.AdminAccess'
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }

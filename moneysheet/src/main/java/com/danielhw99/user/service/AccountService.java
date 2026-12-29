@@ -13,13 +13,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AccountService {
+ private final com.danielhw99.demo.DemoPolicy demo;
  private final UserRepository users;
  private final PasswordEncoder encoder;
  private final PasswordPolicy policy;
  private final AuthRateLimiter limiter;
  private final EntityManager em;
  private final com.danielhw99.auth.remember.RememberLoginService remember;
- public AccountService(UserRepository users,PasswordEncoder encoder,PasswordPolicy policy,AuthRateLimiter limiter,EntityManager em,com.danielhw99.auth.remember.RememberLoginService remember) {
+ public AccountService(UserRepository users,PasswordEncoder encoder,PasswordPolicy policy,AuthRateLimiter limiter,EntityManager em,com.danielhw99.auth.remember.RememberLoginService remember,com.danielhw99.demo.DemoPolicy demo){this.demo=demo;
   this.users=users;this.encoder=encoder;this.policy=policy;this.limiter=limiter;this.em=em;this.remember=remember;
  }
  private User lock(Long id) {return ActiveAccount.requireCurrent(users.findWithLockingById(id).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED)));}
@@ -34,7 +35,7 @@ public class AccountService {
   return Profile.from(user);
  }
  @Transactional public void changePassword(Long id,String currentPassword,String newPassword) {
-  var user=lock(id);confirm(user,currentPassword);policy.validate(newPassword);user.changePassword(encoder.encode(newPassword));remember.revokeAll(id);
+  var user=lock(id);demo.requireAllowed(id);confirm(user,currentPassword);policy.validate(newPassword);user.changePassword(encoder.encode(newPassword));remember.revokeAll(id);
  }
  private void confirm(User user,String password) {
   if(password==null || password.isEmpty() || password.codePointCount(0,password.length())>128) throw new ApiException(ErrorCode.VALIDATION);
@@ -54,12 +55,9 @@ public class AccountService {
   var user=lock(id);if(user.hasPassword()||user.getSessionVersion()!=version)throw new ApiException(ErrorCode.FORBIDDEN);deleteRecords(user,id);
  }
  private void deleteRecords(User user,Long id) {
+  demo.requireAllowed(id);
   em.flush();
-  delete("DELETE p FROM fixed_payments p JOIN fixed_budget_items i ON i.id=p.fixed_budget_item_id JOIN monthly_budgets b ON b.id=i.monthly_budget_id WHERE b.user_id=:owner",id);
-  for(String table:new String[]{"main_transactions","money_memos","monthly_cash_flows","fixed_budget_items"})
-   delete("DELETE c FROM "+table+" c JOIN monthly_budgets b ON b.id=c.monthly_budget_id WHERE b.user_id=:owner",id);
-  delete("DELETE FROM daily_balance_checks WHERE user_id=:owner",id);
-  delete("DELETE FROM monthly_budgets WHERE user_id=:owner",id);
+  FinancialRecords.clear(em,id);
   delete("DELETE FROM categories WHERE user_id=:owner",id);
   em.createNativeQuery("DELETE FROM email_verifications WHERE email_key=:email").setParameter("email",user.getEmailKey()).executeUpdate();
   em.remove(user);em.flush();

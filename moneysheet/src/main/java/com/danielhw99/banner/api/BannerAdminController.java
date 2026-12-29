@@ -42,7 +42,9 @@ public class BannerAdminController {
     @Operation(summary="관리자 권한·업로드 정책",description="내부 리스너의 직접 로그인 세션과 현재 활성 관리자 권한을 요구합니다. 자동 로그인 복원 세션은 허용하지 않습니다.")
     public ResponseEntity<BannerDtos.AdminMe> me(HttpServletRequest request,@AuthenticationPrincipal AuthPrincipal user) {
         access.require(request,user);
-        return ok(new BannerDtos.AdminMe(new ApiId(user.userId()),user.nickname(),List.of("banners:read","banners:write"),
+        return ok(new BannerDtos.AdminMe(new ApiId(user.userId()),user.nickname(),
+                access.managesDemo(request,user) ? List.of("banners:read","banners:write","demo:manage")
+                        : List.of("banners:read","banners:write"),
                 List.of("image/jpeg","image/png"),5L*1024*1024,8192,24_000_000,2048,2L*1024*1024,properties.getAllowedExternalHosts()));
     }
     @GetMapping("/banners")

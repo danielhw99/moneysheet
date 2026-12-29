@@ -15,6 +15,13 @@ public class BannerAdminAccess {
         this.properties = properties;
         this.memberships = memberships;
     }
+    public boolean managesDemo(HttpServletRequest request, AuthPrincipal user) {
+        var session = request.getSession(false);
+        return session != null && "password".equals(session.getAttribute(
+                com.danielhw99.auth.controller.AuthController.AUTHENTICATION_METHOD))
+                && memberships.managesDemo(user.userId(), user.sessionVersion());
+    }
+
     public void require(HttpServletRequest request, AuthPrincipal user) {
         // Local connector information cannot be supplied by X-Forwarded-* headers.
         if (!properties.isEnabled() || properties.getAdminPort() == 0

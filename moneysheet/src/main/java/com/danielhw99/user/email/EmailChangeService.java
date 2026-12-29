@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class EmailChangeService {
+ private final com.danielhw99.demo.DemoPolicy demo;
  @io.swagger.v3.oas.annotations.media.Schema(name="EmailChangeSent")
  public record Sent(String challengeId,Instant expiresAt,int resendAfterSeconds) { }
  @io.swagger.v3.oas.annotations.media.Schema(name="EmailChangeVerified")
@@ -47,7 +48,7 @@ public class EmailChangeService {
  private final Clock clock;
  private final Validator validator;
  private final SecureRandom random=new SecureRandom();
- public EmailChangeService(UserRepository users,EmailChangeRepository rows,PasswordEncoder encoder,EmailChangeMailSender mail,GoogleAccountService google,RememberLoginService remember,EmailChangeNotificationRepository notifications,AuthRateLimiter limiter,Clock clock,Validator validator){this.users=users;this.rows=rows;this.encoder=encoder;this.mail=mail;this.google=google;this.remember=remember;this.notifications=notifications;this.limiter=limiter;this.clock=clock;this.validator=validator;}
+ public EmailChangeService(UserRepository users,EmailChangeRepository rows,PasswordEncoder encoder,EmailChangeMailSender mail,GoogleAccountService google,RememberLoginService remember,EmailChangeNotificationRepository notifications,AuthRateLimiter limiter,Clock clock,Validator validator,com.danielhw99.demo.DemoPolicy demo){this.demo=demo;this.users=users;this.rows=rows;this.encoder=encoder;this.mail=mail;this.google=google;this.remember=remember;this.notifications=notifications;this.limiter=limiter;this.clock=clock;this.validator=validator;}
 
  @Transactional
  public Sent request(AuthPrincipal principal,String newEmail,String password,GoogleIdentity identity){
@@ -82,7 +83,9 @@ public class EmailChangeService {
  }
  private User lock(AuthPrincipal principal){
   var user=ActiveAccount.requireCurrent(users.findWithLockingById(principal.userId()).orElseThrow(()->new ApiException(ErrorCode.UNAUTHENTICATED)));
-  if(!user.isEmailVerified()||user.getSessionVersion()!=principal.sessionVersion())throw new ApiException(ErrorCode.UNAUTHENTICATED);return user;
+  if(!user.isEmailVerified()||user.getSessionVersion()!=principal.sessionVersion())throw new ApiException(ErrorCode.UNAUTHENTICATED);
+  demo.requireAllowed(user.getId());
+  return user;
  }
  private void verifyOwner(User user,String password,GoogleIdentity identity){
   if(!user.hasPassword()){

@@ -35,7 +35,8 @@ class PasswordResetServiceTest {
  final PasswordResetChallenge row=new PasswordResetChallenge("person@example.com");
  final PlatformTransactionManager transactions=mock(PlatformTransactionManager.class);
  final AtomicBoolean inTransaction=new AtomicBoolean();
- final PasswordResetService service=new PasswordResetService(rows,users,encoder,new PasswordPolicy(),mail,remember,clock,Validation.buildDefaultValidatorFactory().getValidator(),transactions);
+ final com.danielhw99.demo.DemoPolicy demo=mock(com.danielhw99.demo.DemoPolicy.class);
+ final PasswordResetService service=new PasswordResetService(rows,users,encoder,new PasswordPolicy(),mail,remember,clock,Validation.buildDefaultValidatorFactory().getValidator(),transactions,demo);
  String code;
  @BeforeEach void setup(){
   when(transactions.getTransaction(any())).thenAnswer(i->{inTransaction.set(true);return new SimpleTransactionStatus();});
@@ -52,6 +53,23 @@ class PasswordResetServiceTest {
  PasswordResetService.Verified proof(){
   var sent=service.request(" Person@Example.com ");
   return service.confirm("person@example.com",sent.challengeId(),code);
+ }
+ @Test void blockedRequestKeepsAnonymousResponseAndCooldown(){
+  when(demo.blocked(7L)).thenReturn(true);
+  var sent=service.request(user.getEmail());
+  assertThat(sent.resendAfterSeconds()).isEqualTo(60);
+  assertThat(row.codeHash).isNull();
+  verifyNoInteractions(mail);
+  assertThatThrownBy(()->service.request(user.getEmail())).isInstanceOf(ApiException.class)
+   .extracting("errorCode").isEqualTo(ErrorCode.RATE_LIMITED);
+ }
+ @Test void blockingAfterVerificationRejectsOldProofWithoutDisclosingPolicy(){
+  var token=proof().verificationToken();
+  when(demo.blocked(7L)).thenReturn(true);
+  assertThatThrownBy(()->service.reset(user.getEmail(),token,"DifferentSecret123"))
+   .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.VALIDATION);
+  assertThat(user.getPasswordHash()).isEqualTo("old-hash");
+  verifyNoInteractions(remember);
  }
  @Test void changesOnlyPasswordAndRevokesAllRememberFamilies(){
   var verified=proof();service.reset("person@example.com",verified.verificationToken(),"DifferentSecret123");
