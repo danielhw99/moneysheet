@@ -30,6 +30,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class PasswordResetService {
+ private final com.danielhw99.demo.DemoPolicy demo;
  public record Sent(String challengeId,Instant expiresAt,int resendAfterSeconds) { }
  public record Verified(String verificationToken,Instant expiresAt) {
   @Override public String toString(){return "PasswordResetVerified[REDACTED]";}
@@ -48,7 +49,7 @@ public class PasswordResetService {
  }
  private final SecureRandom random=new SecureRandom();
  public PasswordResetService(PasswordResetRepository rows,UserRepository users,PasswordEncoder encoder,PasswordPolicy policy,
-   PasswordResetMailSender mail,RememberLoginService remember,Clock clock,Validator validator,PlatformTransactionManager transactionManager){
+   PasswordResetMailSender mail,RememberLoginService remember,Clock clock,Validator validator,PlatformTransactionManager transactionManager,com.danielhw99.demo.DemoPolicy demo){this.demo=demo;
   this.rows=rows;this.users=users;this.encoder=encoder;this.policy=policy;this.mail=mail;this.remember=remember;this.clock=clock;this.validator=validator;
   transactions=new TransactionTemplate(transactionManager);transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
  }
@@ -88,7 +89,7 @@ public class PasswordResetService {
   row.userId=user==null?null:user.getId();row.sessionVersion=user==null?null:user.getSessionVersion();
   row.challengeId=UUID.randomUUID().toString();row.expiresAt=now.plusSeconds(600);row.sentAt=now;row.requestCount++;
   row.attempts=0;row.consumed=false;row.proofHash=null;row.codeHash=null;
-  boolean send=user!=null&&user.hasPassword();
+  boolean send=user!=null&&user.hasPassword()&&!demo.blocked(user.getId());
   return new Delivery(new Sent(row.challengeId,row.expiresAt,60),email,send?code:null,send?codeHash:null);
  }
  private void activate(Delivery delivery){
@@ -120,7 +121,7 @@ public class PasswordResetService {
   row.consumed=true;row.codeHash=null;row.proofHash=null;
  }
  private boolean eligible(PasswordResetChallenge row,User user){
-  return user!=null&&user.hasPassword()&&Objects.equals(row.userId,user.getId())&&Objects.equals(row.sessionVersion,user.getSessionVersion());
+  return user!=null&&user.hasPassword()&&Objects.equals(row.userId,user.getId())&&Objects.equals(row.sessionVersion,user.getSessionVersion())&&!demo.blocked(user.getId());
  }
  @Scheduled(fixedDelay=3_600_000,initialDelay=3_600_000)
  @Transactional public void purgeExpired(){rows.deleteExpired(clock.instant().minus(Duration.ofDays(1)));}
