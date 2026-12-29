@@ -44,7 +44,8 @@ class EmailChangeServiceTest {
  final RememberLoginService remember=mock(RememberLoginService.class);
  final EmailChangeNotificationRepository notifications=mock(EmailChangeNotificationRepository.class);
  final MutableClock clock=new MutableClock();
- final EmailChangeService service=new EmailChangeService(users,rows,encoder,mail,google,remember,notifications,new AuthRateLimiter(clock),clock,VALIDATORS.getValidator());
+ final com.danielhw99.demo.DemoPolicy demo=mock(com.danielhw99.demo.DemoPolicy.class);
+ final EmailChangeService service=new EmailChangeService(users,rows,encoder,mail,google,remember,notifications,new AuthRateLimiter(clock),clock,VALIDATORS.getValidator(),demo);
  final User user=new User("old@example.com","old@example.com","Nick","password-hash","v1",LocalDateTime.now());
  final AuthPrincipal principal=new AuthPrincipal(7L,"old@example.com","Nick",0);
  EmailChangeVerification row; String code;
@@ -85,6 +86,21 @@ class EmailChangeServiceTest {
  @Test void googleOnlyRequiresFreshLinkedIdentity(){ReflectionTestUtils.setField(user,"passwordHash",null);assertThatThrownBy(()->service.request(principal,"new@example.com",null,null)).isInstanceOf(ApiException.class);verifyNoInteractions(mail);}
  @Test void consumedOrMissingProofCannotChange(){proof();assertThatThrownBy(()->service.change(principal,"new@example.com",null)).isInstanceOf(ApiException.class);row.consumed=true;assertThatThrownBy(()->service.change(principal,"new@example.com","a".repeat(43))).isInstanceOf(ApiException.class);}
  @Test void googleOnlyRequestRechecksCurrentLink(){ReflectionTestUtils.setField(user,"passwordHash",null);var identity=new GoogleIdentity("subject","google@example.com",true);service.request(principal,"new@example.com",null,identity);verify(google).reauthenticate(7L,0,identity);verify(mail).verification(eq("new@example.com"),any());}
+ @Test void blockedAfterProofCannotChangeAddress(){
+  var token=proof().verificationToken();
+  doThrow(new ApiException(ErrorCode.DEMO_ACCOUNT_PROTECTED)).when(demo).requireAllowed(7L);
+  assertThatThrownBy(()->service.change(principal,"new@example.com",token)).isInstanceOf(ApiException.class)
+   .extracting("errorCode").isEqualTo(ErrorCode.DEMO_ACCOUNT_PROTECTED);
+  assertThat(user.getEmail()).isEqualTo("old@example.com");
+  verifyNoInteractions(remember,notifications);
+ }
+ @Test void lateGoogleIdentityCannotSendWhenProtected(){
+  ReflectionTestUtils.setField(user,"passwordHash",null);
+  doThrow(new ApiException(ErrorCode.DEMO_ACCOUNT_PROTECTED)).when(demo).requireAllowed(7L);
+  assertThatThrownBy(()->service.request(principal,"new@example.com",null,new GoogleIdentity("subject","google@example.com",true)))
+   .isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.DEMO_ACCOUNT_PROTECTED);
+  verifyNoInteractions(mail,google);
+ }
  @Test void unlinkDuringReauthenticationCannotSend(){ReflectionTestUtils.setField(user,"passwordHash",null);var identity=new GoogleIdentity("subject","google@example.com",true);when(google.reauthenticate(7L,0,identity)).thenThrow(new ApiException(ErrorCode.INVALID_CREDENTIALS));assertThatThrownBy(()->service.request(principal,"new@example.com",null,identity)).isInstanceOf(ApiException.class);verifyNoInteractions(mail);}
  @Test void uniqueConstraintRaceIsTranslatedBeforeRevocation(){var proof=proof();doThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate",new java.sql.SQLException("Duplicate entry for key 'users.uq_users_email'","23000",1062))).when(users).flush();assertThatThrownBy(()->service.change(principal,"new@example.com",proof.verificationToken())).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.getErrorCode()).isEqualTo(ErrorCode.EMAIL_ALREADY_EXISTS));assertThat(row.consumed).isFalse();verifyNoInteractions(remember,notifications);}
  @Test void guessedCodesDoNotAppearInRecordToString(){assertThat(new EmailChangeInputs.Request("new@example.com","secret").toString()).doesNotContain("secret","example.com");assertThat(new EmailChangeInputs.Confirmation("challenge","123456").toString()).doesNotContain("123456");}
