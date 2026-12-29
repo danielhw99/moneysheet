@@ -48,6 +48,17 @@ class AccountServiceTest {
   verify(em).remove(owner);
   verifyNoInteractions(encoder);
  }
+ @Test void allDeletionPathsRequireCurrentPermission(){
+  var owner=user();
+  doThrow(new ApiException(ErrorCode.DEMO_ACCOUNT_PROTECTED)).when(demo).requireAllowed(7L);
+  when(encoder.matches("current","hash")).thenReturn(true);
+  assertThatThrownBy(()->service.deleteConfirmedAccount(7L,7L)).isInstanceOf(ApiException.class);
+  assertThatThrownBy(()->service.deleteAccount(7L,"current")).isInstanceOf(ApiException.class);
+  ReflectionTestUtils.setField(owner,"passwordHash",null);
+  assertThatThrownBy(()->service.deleteGoogleAccount(7L,0)).isInstanceOf(ApiException.class);
+  verify(demo,times(3)).requireAllowed(7L);
+  verifyNoInteractions(em,remember);
+ }
  @Test void wrongPasswordCannotDelete(){user();assertThatThrownBy(()->service.deleteAccount(7L,"wrong")).isInstanceOf(ApiException.class).extracting("errorCode").isEqualTo(ErrorCode.INVALID_CREDENTIALS);verifyNoInteractions(em);}
 
  @Test void concurrentNicknameCollisionReturnsFieldConflict(){

@@ -55,6 +55,7 @@ public class AccountService {
   var user=lock(id);if(user.hasPassword()||user.getSessionVersion()!=version)throw new ApiException(ErrorCode.FORBIDDEN);deleteRecords(user,id);
  }
  private void deleteRecords(User user,Long id) {
+  demo.requireAllowed(id);
   em.flush();
   delete("DELETE p FROM fixed_payments p JOIN fixed_budget_items i ON i.id=p.fixed_budget_item_id JOIN monthly_budgets b ON b.id=i.monthly_budget_id WHERE b.user_id=:owner",id);
   for(String table:new String[]{"main_transactions","money_memos","monthly_cash_flows","fixed_budget_items"})
