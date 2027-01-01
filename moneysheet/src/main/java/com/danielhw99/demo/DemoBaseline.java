@@ -86,6 +86,11 @@ public class DemoBaseline {
                 VALUES (?,1,?,UTC_TIMESTAMP(6))
                 ON DUPLICATE KEY UPDATE payload=VALUES(payload),captured_at=VALUES(captured_at)
                 """, owner, payload);
+        // MySQL normalizes JSON formatting; enforce the same representation restore reads.
+        String stored = jdbc.queryForObject("SELECT payload FROM demo_account_baseline WHERE user_id=?",
+                String.class, owner);
+        if (stored.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_BYTES)
+            throw new ApiException(ErrorCode.VALIDATION);
     }
 
     public void restore(long owner) {
