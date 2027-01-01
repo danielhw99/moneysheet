@@ -22,6 +22,7 @@ class DemoApiIntegrationTest extends DemoTestSupport {
     static final String URL = "/api/v1/admin/demo-account";
     @Autowired MockMvc mvc;
     @Autowired JsonMapper json;
+    @Autowired com.danielhw99.demo.DemoBaseline baseline;
     @Autowired BannerProperties properties;
     User admin;
     MockHttpSession session;
@@ -31,6 +32,7 @@ class DemoApiIntegrationTest extends DemoTestSupport {
         admin = user();
         jdbc.update("INSERT INTO admin_memberships(user_id,active,demo_management,granted_at) VALUES (?,TRUE,TRUE,NOW())",admin.getId());
         session = login(admin);
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> baseline.capture(demo.getId()));
     }
 
     MockHttpSession login(User owner) throws Exception {
@@ -52,7 +54,7 @@ class DemoApiIntegrationTest extends DemoTestSupport {
     @Autowired com.danielhw99.balance.service.DailyBalanceCheckService balances;
 
     MockHttpServletRequestBuilder reset(long owner) {
-        return internal(post(URL+"/reset").session(session).contentType("application/json")
+        return internal(post(URL+"/restore").session(session).contentType("application/json")
                 .content(json.writeValueAsString(Map.of("expectedUserId",Long.toString(owner),"revision",1))));
     }
 
@@ -76,7 +78,7 @@ class DemoApiIntegrationTest extends DemoTestSupport {
         assertThat(balances.get(owner,month.atDay(1)).actualBalance()).isEqualTo(75L);
     }
 
-    @Test void resetClearsAllFinancialTablesButKeepsSettingsAndGoogleIdentity() throws Exception {
+    @Test void restoreKeepsGoogleIdentityAndRestoresBaselineClassification() throws Exception {
         long id = demo.getId();
         long budget = com.danielhw99.user.AccountFixture.seed(jdbc,id);
         jdbc.update("INSERT INTO google_accounts(user_id,subject,email,created_at,updated_at) VALUES (?,?,?,NOW(),NOW())",
@@ -85,7 +87,8 @@ class DemoApiIntegrationTest extends DemoTestSupport {
         mvc.perform(reset(id).session(login(demo)).with(csrf())).andExpect(status().isForbidden());
         mvc.perform(reset(id).with(csrf())).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM monthly_budgets WHERE id=?",Long.class,budget)).isZero();
-        for (String table : java.util.List.of("categories","google_accounts","user_profile_images")) {
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM categories WHERE user_id=?",Long.class,id)).isZero();
+        for (String table : java.util.List.of("google_accounts","user_profile_images")) {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM "+table+" WHERE user_id=?",Long.class,id)).isOne();
         }
         var saved = users.findById(id).orElseThrow();
@@ -121,5 +124,16 @@ class DemoApiIntegrationTest extends DemoTestSupport {
         mvc.perform(toggle(demo.getId()).with(csrf())).andExpect(status().isConflict());
         mvc.perform(internal(get(URL).session(login(admin)))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.changesAllowed").value(true)).andExpect(jsonPath("$.userId").value(demo.getId().toString()));
+    }
+
+    @Test void baselineCaptureRequiresInternalDirectAdminCsrfAndFreshOwner() throws Exception {
+        String body=json.writeValueAsString(Map.of("expectedUserId",demo.getId().toString(),"revision",1));
+        mvc.perform(internal(post(URL+"/baseline").with(csrf()).contentType("application/json").content(body))).andExpect(status().isUnauthorized());
+        mvc.perform(post(URL+"/baseline").session(session).with(csrf()).contentType("application/json").content(body)).andExpect(status().isNotFound());
+        mvc.perform(internal(post(URL+"/baseline").session(login(demo)).with(csrf()).contentType("application/json").content(body))).andExpect(status().isForbidden());
+        mvc.perform(internal(post(URL+"/baseline").session(session).contentType("application/json").content(body))).andExpect(status().isForbidden());
+        mvc.perform(internal(post(URL+"/baseline").session(session).with(csrf()).contentType("application/json").content(body)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.baselineSaved").value(true)).andExpect(jsonPath("$.revision").value(2));
+        mvc.perform(internal(post(URL+"/baseline").session(session).with(csrf()).contentType("application/json").content(body))).andExpect(status().isConflict());
     }
 }
