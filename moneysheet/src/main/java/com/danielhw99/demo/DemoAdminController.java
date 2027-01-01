@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class DemoAdminController {
     public record DemoUpdate(@NotNull ApiId expectedUserId, @NotNull @Positive Long revision,
                              @NotNull Boolean changesAllowed) { }
-    public record DemoInfo(ApiId userId, String email, boolean changesAllowed, long revision) { }
+    public record DemoInfo(ApiId userId, String email, boolean changesAllowed, long revision, boolean baselineSaved) { }
 
     private final DemoAdminService service;
 
@@ -46,15 +46,22 @@ public class DemoAdminController {
 
     public record DemoReset(@NotNull ApiId expectedUserId, @NotNull @Positive Long revision) { }
 
-    @PostMapping("/reset")
-    @Operation(summary="시연 계정 전체 월 금융 데이터 초기화", description="계정과 분류 설정을 유지합니다. 이전 revision으로 재전송하면 409로 거부합니다.")
+    @PostMapping("/restore")
+    @Operation(summary="시연 계정 기준 상태 복원", description="계정과 인증 정보는 유지하고 기준 상태로 금융 데이터를 복원합니다. 기준 상태가 없거나 revision이 오래되면 409입니다.")
     public ResponseEntity<DemoInfo> reset(HttpServletRequest request, @AuthenticationPrincipal AuthPrincipal actor,
                                          @Valid @RequestBody DemoReset input) {
         return response(service.reset(request, actor, input.expectedUserId().value(), input.revision()));
     }
 
+    @PostMapping("/baseline")
+    @Operation(summary="현재 시연 데이터를 기준 상태로 저장", description="기존 기준 상태를 교체합니다. 확인한 대상 ID와 revision이 필요합니다.")
+    public ResponseEntity<DemoInfo> capture(HttpServletRequest request, @AuthenticationPrincipal AuthPrincipal actor,
+                                           @Valid @RequestBody DemoReset input) {
+        return response(service.capture(request, actor, input.expectedUserId().value(), input.revision()));
+    }
+
     private ResponseEntity<DemoInfo> response(DemoAccountRepository.State state) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
-                new DemoInfo(new ApiId(state.userId()), state.email(), state.changesAllowed(), state.revision()));
+                new DemoInfo(new ApiId(state.userId()), state.email(), state.changesAllowed(), state.revision(), state.baselineSaved()));
     }
 }

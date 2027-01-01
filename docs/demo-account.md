@@ -1,4 +1,4 @@
-# 시연 계정 보호 및 금융 데이터 초기화
+# 시연 계정 보호 및 기준 상태 복원
 
 ## 대상과 권한
 
@@ -13,9 +13,10 @@
 | 요청 | 입력 | 성공 |
 |---|---|---|
 | GET /api/v1/admin/me | 기존 관리자 세션 | 권한이 있으면 permissions에 demo:manage 추가 |
-| GET /api/v1/admin/demo-account | 없음 | userId, email, changesAllowed, revision |
+| GET /api/v1/admin/demo-account | 없음 | userId, email, changesAllowed, revision, baselineSaved |
 | PUT /api/v1/admin/demo-account | expectedUserId, revision, changesAllowed | 갱신된 관리자 조회 응답 |
-| POST /api/v1/admin/demo-account/reset | expectedUserId, revision | 초기화 후 관리자 조회 응답 |
+| POST /api/v1/admin/demo-account/baseline | expectedUserId, revision | 현재 금융·분류 상태 저장 후 관리자 조회 응답 |
+| POST /api/v1/admin/demo-account/restore | expectedUserId, revision | 기준 상태 복원 후 관리자 조회 응답 |
 | GET /api/v1/me/account-policy | 본인 세션 | userId, changesAllowed, reason |
 
 ID는 양의 정수 문자열, revision은 1부터 증가하는 정수, changesAllowed는 불리언이다. 본인 응답의 reason은 허용 시 null, 금지 시 DEMO_ACCOUNT_PROTECTED다. 응답은 저장하지 않는다.
@@ -26,23 +27,27 @@ ID는 양의 정수 문자열, revision은 1부터 증가하는 정수, changesA
 
 계정 작업과 관리자 변경은 대상 사용자 행을 먼저 잠근다. 설정은 잠금 읽기로 확인하여 이전 스냅샷을 쓰지 않는다. 이미 완료한 계정 변경은 소급하지 않는다. 관리자 작업은 활성 권한과 세션 버전도 재검사한다.
 
-초기화는 허용 설정과 독립적으로 전체 월 예산, 고정비 항목·지급, 내역, 메모, 월 수입·그 외 지출, 실제 잔액을 한 트랜잭션에서 삭제하고 revision을 올린다. 사용자·프로필·로그인 정보·Google 연결·설정·카테고리·결제수단은 보존한다. 저장 요청의 중복 방지 영수증은 기존 삭제와 같이 남겨 이전 요청 재전송으로 기록이 복원되지 않도록 한다. 초기화 직후에는 예산을 다시 준비해야 한다. 완료 이후 새로 저장한 기록은 이전 초기화 요청을 재전송해도 삭제되지 않는다.
+기준 상태 저장과 복원은 허용 설정과 독립적이다. 현재 월을 포함한 모든 월 예산, 고정비 항목·지급, 내역, 메모, 월 수입·그 외 지출, 실제 잔액과 카테고리·결제수단을 저장한다. 저장은 기존 기준 상태를 교체하지만 실제 금융 기록을 변경하지 않는다. 기준 상태가 없으면 복원은 409로 거부하며 전체 삭제로 대체하지 않는다.
+
+복원은 저장된 금융·분류 상태를 검증한 뒤 한 트랜잭션에서 해당 계정 데이터만 교체하고 revision을 올린다. 실패하면 삭제·복원·revision이 함께 롤백된다. 사용자·프로필·로그인 정보·Google 연결·권한·변경 허용 설정과 중복 요청 방지 영수증은 유지한다. 복원 요청은 기준 상태를 새로 저장하지 않는다. 기준 상태는 해당 시연 지정이 삭제되거나 회원이 탈퇴하면 연쇄 삭제되며 같은 이메일로 재가입한 계정에 인계하지 않는다.
+
+복원은 별도 /restore 경로를 사용한다. 구 BE의 /reset 전체 삭제 경로를 호출하지 않는다. FE는 baselineSaved가 없거나 false이면 복원을 비활성화한다. 스냅샷 본문은 API 응답·로그·공개 문서로 반환하지 않는다. schema_version=1의 허용된9개 테이블·열과 소유자·참조 관계를 검사하며 최대8MiB로 제한한다.
 
 ## 적용 순서
 
-1. 환경별로 대상 DB와 기존 이력을 확인하고 백업한다. 승인 후 V24를 명시적으로 적용하고 Flyway 검증과 기존 데이터 보존 확인을 마친다. V24는 `demo_account` 테이블과 `admin_memberships.demo_management` 권한을 추가한다.
+1. 환경별로 대상 DB와 기존 이력을 확인하고 백업한다. 승인 후 미적용 V24·V25를 순서대로 명시적으로 적용하고 Flyway 검증과 기존 데이터 보존 확인을 마친다. V24는 `demo_account` 테이블과 `admin_memberships.demo_management` 권한을 추가하고 V25는 계정에 종속된 `demo_account_baseline`을 추가한다. 기존 적용 파일은 수정하지 않는다.
 2. 배포 전에 [관리자 접근과 운영 준비](../moneysheet/README.md#접근과-운영-준비)에 따라 별도 내부 HTTPS 출처·Tailscale 접근과 공개 프록시 차단을 준비한다. 기본값 `BANNERS_ENABLED=false`, `BANNER_ADMIN_PORT=0`에서는 내부 리스너가 생성되지 않는다. 관리자 기능을 사용할 환경은 `BANNERS_ENABLED=true`와 일반 앱 포트와 다른 `BANNER_ADMIN_PORT`, `BANNER_ADMIN_BIND_ADDRESS`를 배포 구성에 설정해야 한다. 바인딩 기본값은 loopback이며, 운영 환경의 내부 프록시가 접근할 수 있는 주소와 네트워크를 사용하고 관리자 포트를 인터넷에 직접 공개하지 않는다.
 3. 준비한 내부 리스너 설정으로 새 BE를 배포하고 모든 인스턴스가 새 버전인지 확인한다. 구버전 BE는 보호 설정을 검사하지 않는다. 롤백할 경우 시연 계정 공개를 중단한다.
 4. 운영자 전용 `adminAccess` 도구에 확인한 시연 계정 ID와 환경변수 `DEMO_EXPECTED_EMAIL`을 사용해 `bind-demo <시연 계정 ID>`를 실행한다. 최초 등록은 변경 금지 상태다. 이미 지정된 대상을 덮어쓰지 않는다.
 5. 별도의 활성 관리자에게 `grant-demo <관리자 ID>`로 권한을 부여하고 비밀번호로 다시 로그인한다. `revoke-demo <관리자 ID>`로 회수할 수 있다. 권한 변경은 세션 버전을 증가시킨다. 관리자 자격을 회수하면 시연 관리 권한도 사라진다.
-6. 준비한 내부 HTTPS 경로로 직접 로그인한 뒤 관리자 조회와 본인 조회의 ID 및 금지 상태를 대조한다. 일반 회원은 변경 허용 상태인지 확인한다. 초기화 검수는 폐기 가능한 테스트 데이터로만 수행한다.
+6. 준비한 내부 HTTPS 경로로 직접 로그인한 뒤 관리자 조회와 본인 조회의 ID 및 금지 상태를 대조한다. 일반 회원은 변경 허용 상태인지 확인한다. 복원 전 현재 상태를 저장하고 기준 상태가 존재하는지 확인한다. 파괴적 검수는 폐기 가능한 테스트 데이터로만 수행한다.
 
 ## FE #162 연동
 
-- 관리자 화면은 `GET /api/v1/admin/me`의 `demo:manage` 권한으로 메뉴를 표시한다. 저장·초기화는 조회한 대상과 revision을 사용하고 `X-CSRF-TOKEN`을 전송한다. 성공 시 HTTP 200과 최신 대상 정보를 받는다.
-- 초기화 전에 대상 이메일과 전체 월 삭제 범위를 표시한다. 완료 후 이전 예산과 기록의 캐시를 버리고 예산 준비 상태를 다시 조회한다.
+- 관리자 화면은 `GET /api/v1/admin/me`의 `demo:manage` 권한으로 메뉴를 표시한다. 설정 변경·기준 상태 저장·복원은 조회한 대상과 revision을 사용하고 `X-CSRF-TOKEN`을 전송한다. 성공 시 HTTP 200과 최신 대상 정보를 받는다.
+- 저장 전에는 기존 기준 상태 교체를, 복원 전에는 저장 이후 변경된 금융·분류가 교체됨을 확인한다. 완료 후 이전 예산과 기록의 캐시를 버리고 서버 상태를 다시 조회한다.
 - 본인 정책은 로그인 계정 ID와 대조한다. 조회 실패를 변경 허용으로 해석하지 않는다. 미인증 비밀번호 복구 화면에는 보호 여부를 표시하지 않는다.
-- 관리자 변경과 초기화 요청은 아래 형태를 사용한다. 예시 ID와 버전은 가상 값이다.
+- 관리자 설정 변경 요청은 아래 형태를 사용한다. 기준 상태 저장·복원은 expectedUserId와 revision만 전달한다. 예시 ID와 버전은 가상 값이다.
 
 ```json
 {"expectedUserId":"101","revision":1,"changesAllowed":true}

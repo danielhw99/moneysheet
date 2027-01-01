@@ -5,8 +5,6 @@ import com.danielhw99.banner.security.BannerAdminAccess;
 import com.danielhw99.common.error.ApiException;
 import com.danielhw99.common.error.ErrorCode;
 import com.danielhw99.user.repository.UserRepository;
-import com.danielhw99.user.service.FinancialRecords;
-import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -19,10 +17,10 @@ public class DemoAdminService {
     private final DemoAccountRepository settings;
     private final UserRepository users;
 
-    private final EntityManager em;
+    private final DemoBaseline baseline;
 
-    public DemoAdminService(BannerAdminAccess access, DemoAccountRepository settings, UserRepository users, EntityManager em) {
-        this.em = em;
+    public DemoAdminService(BannerAdminAccess access, DemoAccountRepository settings, UserRepository users, DemoBaseline baseline) {
+        this.baseline = baseline;
         this.access = access;
         this.settings = settings;
         this.users = users;
@@ -43,8 +41,15 @@ public class DemoAdminService {
                                               long owner, long revision) {
         lockTarget(request, actor, owner);
         var result = settings.advance(owner, revision, null);
-        FinancialRecords.clear(em, owner);
+        baseline.restore(owner);
         return result;
+    }
+
+    public DemoAccountRepository.State capture(HttpServletRequest request, AuthPrincipal actor, long owner, long revision) {
+        lockTarget(request, actor, owner);
+        settings.advance(owner, revision, null);
+        baseline.capture(owner);
+        return settings.current().orElseThrow(() -> new ApiException(ErrorCode.CONFLICT));
     }
 
     public DemoAccountRepository.State update(HttpServletRequest request, AuthPrincipal actor,

@@ -28,6 +28,7 @@ import static org.mockito.Mockito.doAnswer;
 
 class DemoConcurrencyIntegrationTest extends DemoTestSupport {
     @Autowired DemoAdminService admin;
+    @Autowired com.danielhw99.demo.DemoBaseline baseline;
     @Autowired AccountService accounts;
     @Autowired EmailChangeService emails;
     @Autowired PasswordResetService recovery;
@@ -42,6 +43,7 @@ class DemoConcurrencyIntegrationTest extends DemoTestSupport {
         actor = AuthPrincipal.from(user());
         properties.setAdminPort(18081);
         jdbc.update("INSERT INTO admin_memberships(user_id,active,demo_management,granted_at) VALUES (?,TRUE,TRUE,NOW())",actor.userId());
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> baseline.capture(demo.getId()));
     }
 
     MockHttpServletRequest request() {
