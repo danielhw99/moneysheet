@@ -5,6 +5,7 @@ import com.danielhw99.auth.security.AuthPrincipal;
 import com.danielhw99.common.error.ApiException;
 import com.danielhw99.demo.DemoAdminService;
 import com.danielhw99.demo.DemoBaseline;
+import java.sql.DriverManager;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,17 +104,22 @@ class DemoBaselineIntegrationTest extends DemoTestSupport {
         assertThat(settings.current().orElseThrow().revision()).isEqualTo(2);
     }
 
-    @Test void lateRestoreFailureRollsBackDeletionAndRevision() {
+    @Test void lateRestoreFailureRollsBackDeletionAndRevision() throws Exception {
         long owner=demo.getId();
         long budget=com.danielhw99.user.AccountFixture.seed(jdbc,owner);
         admin.capture(request(),actor,owner,1);
         jdbc.update("UPDATE money_memos SET amount=777 WHERE monthly_budget_id=?",budget);
-        jdbc.execute("CREATE TRIGGER fail_demo_restore BEFORE INSERT ON money_memos FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test restore failure'");
-        try {
-            assertThatThrownBy(()->admin.reset(request(),actor,owner,2)).isInstanceOf(RuntimeException.class);
-            assertThat(jdbc.queryForObject("SELECT amount FROM money_memos WHERE monthly_budget_id=?",Long.class,budget)).isEqualTo(777);
-            assertThat(settings.current().orElseThrow().revision()).isEqualTo(2);
-        } finally {jdbc.execute("DROP TRIGGER fail_demo_restore");}
+        // Trigger DDL with binary logging requires this disposable container's root account.
+        // The application operation itself still uses the normal datasource account.
+        try (var connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+             var statement = connection.createStatement()) {
+            statement.execute("CREATE TRIGGER fail_demo_restore BEFORE INSERT ON money_memos FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test restore failure'");
+            try {
+                assertThatThrownBy(()->admin.reset(request(),actor,owner,2)).isInstanceOf(RuntimeException.class);
+                assertThat(jdbc.queryForObject("SELECT amount FROM money_memos WHERE monthly_budget_id=?",Long.class,budget)).isEqualTo(777);
+                assertThat(settings.current().orElseThrow().revision()).isEqualTo(2);
+            } finally {statement.execute("DROP TRIGGER fail_demo_restore");}
+        }
     }
 
     @Test void accountDeletionRemovesBaselineAndRejoiningCannotInheritIt() {
