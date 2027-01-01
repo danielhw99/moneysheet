@@ -52,6 +52,30 @@ class AccountIntegrationTest {
   String email=users.findById(id).orElseThrow().getEmail();
   mvc.perform(post("/api/v1/auth/login").session(session).with(csrf()).contentType("application/json").content("{\"email\":\""+email+"\",\"password\":\""+password+"\"}")).andExpect(status().isOk());return session;
  }
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+ void rememberedAccountDeletionRemovesLoadedCredentialsAndPreservesOtherOwner(boolean googleOnly) {
+  long id=account(),other=account();seed(id);long otherBudget=seed(other);
+  if(googleOnly){
+   jdbc.update("UPDATE users SET password_hash=NULL WHERE id=?",id);
+   jdbc.update("INSERT INTO google_accounts(user_id,subject,email,created_at,updated_at) VALUES (?,?,?,NOW(6),NOW(6))",id,"remembered-delete-"+id,users.findById(id).orElseThrow().getEmail());
+  }
+  jdbc.update("INSERT INTO demo_account(user_id,changes_allowed) VALUES (?,b'1')",id);
+  var grant=remember.login(principal(id),true,null);
+  remember.login(principal(id),true,null);
+  remember.login(principal(other),true,null);
+  var context=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+  context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(grant.principal(),null,List.of()));
+  org.springframework.security.core.context.SecurityContextHolder.setContext(context);
+  try{accounts.deleteConfirmedAccount(id,id);}
+  finally{org.springframework.security.core.context.SecurityContextHolder.clearContext();}
+  assertThat(users.findById(id)).isEmpty();
+  for(String table:List.of("remember_login_tokens","payment_methods","google_accounts","monthly_budgets","categories","demo_account"))
+   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM "+table+" WHERE user_id=?",Long.class,id)).as(table).isZero();
+  assertThat(users.findById(other)).isPresent();
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM monthly_budgets WHERE id=?",Long.class,otherBudget)).isEqualTo(1);
+  assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM remember_login_tokens WHERE user_id=?",Long.class,other)).isEqualTo(1);
+ }
  @Test void nicknameKeepsBothSessionsAndRejectsExtraFields() throws Exception {
   long id=account();var a=login(id,PASSWORD);var b=login(id,PASSWORD);
   mvc.perform(patch("/api/v1/me").session(a).with(csrf()).contentType("application/json").content("{\"nickname\":\" New \"}")).andExpect(status().isOk()).andExpect(jsonPath("$.nickname").value("New"));

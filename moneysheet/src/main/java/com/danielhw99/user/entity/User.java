@@ -18,7 +18,8 @@ import jakarta.persistence.Table;
 @Table(name = "users")
 public class User extends BaseEntity {
 
-    @jakarta.persistence.OneToMany(mappedBy="user")
+    // ActiveAccount loads these credentials; remove them in the persistence context before their owner.
+    @jakarta.persistence.OneToMany(mappedBy="user", cascade=CascadeType.REMOVE)
     private java.util.Set<com.danielhw99.auth.remember.RememberLoginToken> rememberLogins = new java.util.HashSet<>();
 
     // Invoked inside a transaction only after this user's write lock has been acquired.
